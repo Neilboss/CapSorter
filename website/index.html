@@ -355,10 +355,10 @@
                 <td>Live cap map, animated gantry/gripper &amp; touch Re-Arm</td>
               </tr>
               <tr>
-                <td class="font-bold text-white">Mega 2560 Link &amp; Shifter</td>
-                <td class="font-mono text-xs">Teensy TX1/RX1 ⇄ 3.3V/5V Shifter ⇄ Mega Serial1</td>
-                <td class="font-mono text-xs">Pi Micro-USB OTG → CH9102/CP2102 ⇄ 3.3V/5V Shifter ⇄ Mega Serial1</td>
-                <td>Leaves GPIO 1–26 free for 3.5" LCD; 100% <code class="text-cyan-300">packet_protocol.h</code> parity</td>
+                <td class="font-bold text-white">Mega 2560 Link &amp; Logic Rail</td>
+                <td class="font-mono text-xs">Teensy TX1/RX1 ⇄ 3.3V/5V Shifter ⇄ Mega Serial1 (Branch C 5V/3A Buck)</td>
+                <td class="font-mono text-xs">5V Powerbank → Pi OTG → USB-A-to-USB-B → Mega USB-B Serial (No Shifter)</td>
+                <td>Leaves GPIO 1–26 free for 3.5" LCD; removes V2 Level Shifter &amp; Branch C Buck; shared <code class="text-cyan-300">packet_protocol.h</code></td>
               </tr>
             </tbody>
           </table>

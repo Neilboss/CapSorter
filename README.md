@@ -34,7 +34,7 @@ The **Autonomous Bottle-Cap Sorting Machine** is an embedded Cartesian robotics 
 The system operates **100% offline** without external laptops, Wi-Fi, or cloud connectivity. This repository documents and implements **two complete hardware architecture versions**:
 
 - **Version 1 ([`website/v1.html`](website/v1.html))**: **Teensy 4.1 + ESP32-CAM (OV2640) + Arduino Mega 2560** — Bare-metal C++ dual-MCU + dedicated UART camera streamer architecture.
-- **Version 2 ([`website/v2.html`](website/v2.html))**: **Raspberry Pi Zero 2 W (16 GB microSD) + 3.5" SPI Touch LCD (480×320 Native HUD) + 8MP Sony IMX219 160° CSI Camera + Arduino Mega 2560** — Consolidated offline Linux + Python OpenCV vision SBC with local framebuffer HMI, bridged over Micro-USB OTG → CH9102/CP2102 USB-to-TTL → 3.3V/5V level shifter to deterministic real-time Mega motion control.
+- **Version 2 ([`website/v2.html`](website/v2.html))**: **Raspberry Pi Zero 2 W (16 GB microSD) + 3.5" SPI Touch LCD (480×320 Native HUD) + 8MP Sony IMX219 160° CSI Camera + Arduino Mega 2560** — Consolidated offline Linux + Python OpenCV vision SBC with local framebuffer HMI, powered by a `5V / 2.4A–3A` USB powerbank and connected directly over Micro-USB OTG → USB-A-to-USB-B to deterministic real-time Mega motion control.
 
 > **Engineering Status:** Pre-validation engineering firmware and technical documentation. Static review fixes, full Mega+Pi+LCD end-to-end SIL simulations, and **36 automated validation test cases** are verified in [`firmware/tests/test_validation.py`](firmware/tests/test_validation.py). Follow the staged bench manual in [`firmware/HARDWARE_BRINGUP_GUIDE.md`](firmware/HARDWARE_BRINGUP_GUIDE.md) (Stages 0–8) before enabling autonomous motion.
 
@@ -50,13 +50,13 @@ The system operates **100% offline** without external laptops, Wi-Fi, or cloud c
 | **Cap Outer Diameter** | Ø 28–32 mm standard plastic bottle caps | Ø 28–32 mm standard plastic bottle caps |
 | **Colours Handled** | 4 primary colours (Red, Yellow, Green, Blue) | 4 primary colours (Red, Yellow, Green, Blue) |
 | **Primary Vision Processor** | **Teensy 4.1** (600 MHz ARM Cortex-M7, 1 MB SRAM) | **Raspberry Pi Zero 2 W** (4× 1.0 GHz ARM Cortex-A53, 512 MB RAM, 16 GB microSD) + **3.5" SPI Touch LCD V3.0** (480×320 Native HUD) |
-| **Camera Sensor** | **ESP32-CAM** (OV2640 • 320 × 240 RGB565, PSRAM) | **8MP Sony IMX219 160° Wide-Angle CSI** (640 × 480 RGB888; USB webcam requires USB hub since OTG port drives Mega TTL) |
-| **Pi / Vision ↔ Mega Link** | Level-shifted UART1 (`115,200` baud) | **Micro-USB OTG → CH9102/CP2102 USB-TTL (`/dev/capsorter_mega`) → 3.3V/5V Shifter → Mega `Serial1` (`115,200` baud)** |
+| **Camera Sensor** | **ESP32-CAM** (OV2640 • 320 × 240 RGB565, PSRAM) | **8MP Sony IMX219 160° Wide-Angle CSI** (640 × 480 RGB888; USB webcam requires USB hub since OTG port drives Mega USB-B) |
+| **Pi / Vision ↔ Mega Link** | Level-shifted UART1 (`115,200` baud) | **Micro-USB OTG → USB-A-to-USB-B Cable → Mega USB-B `Serial` (`/dev/capsorter_mega` @ `115,200` baud; no shifter needed)** |
 | **Capture + Vision Latency** | ~1.67 s UART frame stream + ~40 ms C++ vision | **~20 ms MIPI CSI-2 DMA + ~25 ms Python OpenCV (~45 ms total)** |
 | **Motion Controller** | Arduino Mega 2560 (16 MHz AVR) | Arduino Mega 2560 (16 MHz AVR) |
 | **Actuation** | 2× NEMA 17 Steppers (TMC2208, 1/8 microstep) + 2× MG90S Servos (PCA9685) | 2× NEMA 17 Steppers (TMC2208, 1/8 microstep) + 2× MG90S Servos (PCA9685) |
 | **Estimated Cycle Time** | ~5–13 s / cap (travel-dependent, pending bench timing) | ~5–13 s / cap (travel-dependent, pending bench timing) |
-| **Main Power Supply** | 12V, 10A SMPS (120W) feeding 3 separate regulated branches (common star ground) | 12V, 10A SMPS (120W) feeding 3 separate regulated branches (common star ground) |
+| **Main Power Supply** | 12V, 10A SMPS (120W) feeding 3 separate regulated branches (common star ground) | 12V, 10A SMPS (Steppers + 5V/5A Servo Buck) + 5V/2.4A–3A Powerbank (Pi + LCD + Mega USB logic) on common star GND |
 
 ---
 
@@ -101,9 +101,9 @@ The system operates **100% offline** without external laptops, Wi-Fi, or cloud c
 |                    |                             |  4x Cortex-A53 1 GHz) |                                   +--------------------+
 +--------------------+                             +-----------------------+
                                                                |
-                                             Micro-USB OTG -> CH9102/CP2102 USB-TTL
-                                             (/dev/capsorter_mega @ 115,200 Baud)
-                                             -> 3.3V/5V Shifter -> Single-Cap (0x5B) & 0xF0
+                                             Micro-USB OTG -> USB-A-to-USB-B Cable
+                                             (/dev/capsorter_mega @ 115,200 Baud, No Shifter)
+                                             -> Single-Cap (0x5B) & 0xF0 Heartbeat
                                                                v
                                                      +-------------------+
                                                      | Arduino Mega 2560 |
@@ -152,8 +152,8 @@ Because caps rest freely on an open flat 300 × 300 mm plywood plate (not trappe
 
 - **Branch A (Stepper Motors — 12V Direct)**: Fused 12V line (routed through Pole 1 of the dual-pole hardware E-stop) feeding both TMC2208 `VMOT` pins with 100 µF low-ESR decoupling capacitors. Inspect your exact TMC2208 carrier sense resistor (`R_sense`, commonly `0.11 Ω`) and set `V_ref` using the ADI/Trinamic Rev 1.13 formula: `I_RMS = (0.325 / (R_sense + 0.03)) × (1 / √2) × (V_ref / 2.5)` (`~0.75 A RMS` at `V_ref = 1.15 V, R_sense = 0.11 Ω`).
 - **Branch B (MG90S Servos — 5V / 5A Buck)**: Separate high-current buck converter (12V input switched through Pole 1 of the hardware E-stop) feeding `PCA9685 V+` with a 1000 µF bulk capacitor to absorb servo stall spikes. Verify your exact MG90S servo SKU voltage rating (original TowerPro MG90S is rated at **4.8V nominal**) and PCA9685 terminal ratings.
-- **Branch C (Logic — 5V / 3A Buck)**: Separate regulated 5V logic rail (remains powered during E-stop to preserve fault telemetry and prevent Pi Zero 2 W SD card corruption) powering the Arduino Mega `5V` pin (**not `VIN`**, which requires 7–12V; guard against USB backfeed when flashing), Teensy 4.1 `VIN` (V1) or **Raspberry Pi Zero 2 W `PWR IN` Micro-USB port** (V2 — since the 3.5" SPI LCD physically covers GPIO Header Pins 1–26 including 5V Pins 2/4/6; total Branch C peak ≈ 1.4 A including the ~160 mA LCD backlight and ~30 mA CH9102/CP2102 converter), ESP32-CAM `5V` (V1), and `PCA9685 VCC`.
-- **Bidirectional Logic Level Shifter**: 4-channel bidirectional level shifter (`HV = 5V`, `LV = 3.3V`) mandatory on **both TX and RX** between Arduino Mega 5V `Serial1` and V1 Teensy 4.1 UART (no 5V-tolerant pins) or the V2 **CH9102/CP2102 USB-to-TTL converter** (`LV` fed from the converter's `3V3` pin; **leave the converter's `+5V` pin disconnected** to prevent USB VBUS backfeed into Branch C / Mega 5V).
+- **Branch C (Logic — V1 `5V / 3A` Buck / V2 `5V / 2.4A–3A` USB Powerbank)**: Separate always-on `5V` logic rail (stays energized when E-Stop Pole 1 cuts `12V` actuator power, preserving fault telemetry and preventing Pi Zero 2 W SD card corruption). In **V1**, feeds Mega `5V`, Teensy `VIN`, ESP32-CAM `5V`, and `PCA9685 VCC`. In **V2**, a dedicated `5V / 2.4A–3A` powerbank (single active output port, `≤ 0.5 m` `20 AWG` cable) feeds **Pi Zero 2 W `PWR IN`** (since the 3.5" SPI LCD covers GPIO Pins 1–26), powering Pi + IMX219 CSI + 3.5" LCD and—over OTG USB-A-to-USB-B—Arduino Mega USB-B (`500 mA` polyfuse, `~0.95–1.18 A` combined peak logic draw), `TMC2208 VIO`, and `PCA9685 VCC` (leave Mega `5V`/`VIN` unpowered externally to prevent backfeed, and tie all `GND` returns to the single Common Star Ground).
+- **Bidirectional Logic Level Shifter (V1 Only)**: 4-channel bidirectional level shifter (`HV = 5V`, `LV = 3.3V`) mandatory on **both TX and RX** between Arduino Mega 5V `Serial1` and V1 Teensy 4.1 UART (no 5V-tolerant pins). **Omitted in V2**, because Pi OTG communicates directly over Mega's native USB-B (`ATmega16U2` / `CH340G`) serial bridge.
 
 ---
 
@@ -195,12 +195,12 @@ CapSorter/
     ├── v1_esp32cam/esp32cam_uart.ino          # ESP32-CAM OV2640 QVGA RGB565 frame streamer
     ├── v1_teensy41/teensy_vision.cpp          # Teensy 4.1 HSV vision, 4-pt DLT homography & closed-loop planner
     ├── v2_pizero2w/
-    │   ├── pi_zero_vision.py                  # Pi Zero 2 W OpenCV pipeline, USB-TTL link & closed-loop planner
+    │   ├── pi_zero_vision.py                  # Pi Zero 2 W OpenCV pipeline, USB-B link & closed-loop planner
     │   ├── lcd_hud.py                         # Native 480x320 SPI LCD 16/32-bpp HUD & XPT2046 touch controller
-    │   ├── 99-capsorter-mega.rules            # Persistent udev rule (/dev/capsorter_mega) for CH9102/CH343/CP2102
+    │   ├── 99-capsorter-mega.rules            # Persistent udev rule (/dev/capsorter_mega + -hupcl) for Mega ATmega16U2/CH340G/CP2102
     │   ├── fisheye_calibrate.py               # Dual-model (fisheye / pinhole) checkerboard & fiducial calibration CLI
     │   └── calibration.npz                    # Fail-closed uncalibrated placeholder archive
-    └── tests/test_validation.py               # 28 automated tests for protocol, SIL sim, bring-up, LCD HUD & doc sync
+    └── tests/test_validation.py               # 36 automated tests for protocol, USB-B/udev, SIL sim, bring-up, LCD HUD & doc sync
 ```
 
 ---

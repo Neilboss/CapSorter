@@ -26,13 +26,13 @@ firmware/
 ├── v1_teensy41/
 │   └── teensy_vision.cpp     # Teensy 4.1 HSV vision, 4-pt fiducial homography solver, area-sorted NMS & planner
 ├── v2_pizero2w/
-│   ├── pi_zero_vision.py     # Raspberry Pi Zero 2 W OpenCV vision pipeline, USB-TTL auto-detect & planner
+│   ├── pi_zero_vision.py     # Raspberry Pi Zero 2 W OpenCV vision pipeline, USB-B auto-detect & planner
 │   ├── lcd_hud.py            # Lightweight 480x320 native SPI LCD RGB565 HUD & XPT2046 touch UI
-│   ├── 99-capsorter-mega.rules # Persistent udev symlink (/dev/capsorter_mega) for CH9102 / CP2102
+│   ├── 99-capsorter-mega.rules # Persistent udev symlink (/dev/capsorter_mega + -hupcl) for ATmega16U2/CH340G/CP2102
 │   ├── fisheye_calibrate.py  # Checkerboard intrinsic (fisheye / pinhole) + 4-corner homography calibration CLI
 │   └── calibration.npz       # Explicitly marked uncalibrated placeholder (fails closed until bench calibrated)
 └── tests/
-    └── test_validation.py    # Automated protocol, USB-TTL, LCD HUD, end-to-end sim, bringup & doc-sync tests
+    └── test_validation.py    # Automated protocol, USB-B/udev, LCD HUD, end-to-end sim, bringup & doc-sync tests
 ```
 
 ## Target Hardware & Pin Mapping Summary
@@ -41,9 +41,9 @@ firmware/
 | :--- | :--- | :--- | :--- | :--- |
 | **V1 Camera Streamer** | ESP32-CAM (AI-Thinker, PSRAM) | ESP32-D0WDQ6 (240 MHz) | UART2 @ 921,600 Baud | **3.3V ONLY** |
 | **V1 Vision & Planner** | Teensy 4.1 | NXP i.MX RT1062 Cortex-M7 (600 MHz) | Serial2 @ 921,600, Serial1 @ 115,200 | **3.3V ONLY — NO pins are 5V tolerant.** Route BOTH TX1 & RX1 through bidirectional 3.3V/5V shifter |
-| **V2 Vision & HMI** | Raspberry Pi Zero 2 W + 3.5" SPI Touch LCD V3.0 | BCM2710A1 4× Cortex-A53 (1.0 GHz, OS Lite) | GPIO 1–26 SPI0 (`piscreen,drm` `/dev/fb0` + XPT2046); Micro-USB OTG → CH9102/CP2102 (`/dev/capsorter_mega`) @ 115,200 | **Power Pi via `PWR IN` Micro-USB** (LCD covers Header Pins 1–26). Route CH9102/CP2102 TXD/RXD through 3.3V/5V shifter (`LV` = converter `3V3`); **leave converter `+5V` disconnected!** |
-| **Motion & Safety** | Arduino Mega 2560 Rev3 | Microchip ATmega2560 (16 MHz AVR) | Serial1 @ 115,200 Baud, I2C (Pins 20/21) | 5.0V Native (feed regulated 5V to `5V` pin, **NOT `VIN`**; avoid USB backfeed) |
-| **Servo PWM Controller** | PCA9685 16-Channel | NXP PCA9685 I2C (Address 0x40) | I2C (Mega Pins 20 SDA, 21 SCL, Pin 9 OE) | VCC 5.0V (Branch C), V+ 5.0V/5A separate regulated rail (Branch B); verify terminal/MOSFET ratings |
+| **V2 Vision & HMI** | Raspberry Pi Zero 2 W + 3.5" SPI Touch LCD V3.0 | BCM2710A1 4× Cortex-A53 (1.0 GHz, OS Lite) | GPIO 1–26 SPI0 (`piscreen,drm` `/dev/fb0` + XPT2046); Micro-USB OTG → USB-A-to-USB-B (`/dev/capsorter_mega`) @ 115,200 | **Power Pi via `PWR IN` Micro-USB** (from `5V/2.4A–3A` Powerbank; LCD covers Pins 1–26). Connect directly to Mega USB-B (no shifter needed); **leave Mega `5V`/`VIN` unpowered externally**! |
+| **Motion & Safety** | Arduino Mega 2560 Rev3 | Microchip ATmega2560 (16 MHz AVR) | V2: USB-B `Serial` (`VISION_USE_USB_SERIAL 1`) / V1: `Serial1` (`0`) @ 115,200 Baud, I2C (Pins 20/21) | 5.0V Native (V2 powered over USB-B `500 mA` polyfuse; V1 fed regulated 5V to `5V` pin, **NOT `VIN`**) |
+| **Servo PWM Controller** | PCA9685 16-Channel | NXP PCA9685 I2C (Address 0x40) | I2C (Mega Pins 20 SDA, 21 SCL, Pin 9 OE) | `VCC` 5.0V (Mega logic), `V+` 5.0V/5A separate regulated rail (Branch B buck); common star GND |
 | **Stepper Drivers** | 2× TMC2208 Carrier | Trinamic TMC2208 (MS1=GND, MS2=GND -> 1/8) | STEP/DIR/EN via Mega Pins 2,3,5,6,8 | Logic 5.0V, VMOT 12.0V fused (Branch A); inspect exact carrier `R_sense` before setting `V_ref` |
 
 ## Pinned Toolchain & Library Versions (Recommended Baseline)
@@ -64,12 +64,12 @@ Pin exact cores and libraries before building so `camera_config_t` fields, `Acce
 3. **Explicit Startup Handshake & Step-Bounded Homing**: Homing runs at `800 steps/s` (`20 mm/s` nominal) with explicit step bounds (`MAX_HOMING_SEEK_X_MM = 395 mm`, `MAX_HOMING_SEEK_Y_MM = 325 mm`) so a broken switch or belt slip cannot drive continuously into a hard stop. `HOMING_TIMEOUT_MS` is derived at `23,000 ms` (`395 mm / 20 mm/s = 19.75 s` + `3.25 s` margin). Vision hosts poll `CMD_QUERY_STATUS` (`0xB0`) and **wait for `CMD_STATUS_READY` (`0xB1`)** before sending any target. V1 accepts `REARM` over USB Serial (plus an optional Pin 2 pushbutton when `ENABLE_V1_REARM_BTN = 1`) to emit `CMD_REARM_HOME` (`0xB4`).
 4. **Closed-Loop Bin-Side Re-Imaging & Continuous Coordinates**: Caps may sit anywhere on the continuous 300 × 300 mm open flat plywood plate (no cell-center snapping). Vision hosts dispatch one CRC16-CCITT verified `CapTarget` at a time via `PROTOCOL_SINGLE_MAGIC` (`0x5B`, 18 bytes total, with safe reachability bounds `18..282 mm`). Upon arriving over a color bin (`X = 355 mm`), Mega settles `120 ms` with Z raised and emits `CMD_SCAN_WINDOW_OPEN` (`0xA5`) so the overhead top-center camera captures a fresh vibration-free frame *in parallel* with the `800 ms` bin drop (`LOWER_BIN` → `RELEASE_CAP` → `RETRACT_Z`), immediately re-acquiring any neighboring caps bumped during the pick. V2 separates touching same-color caps via Euclidean distance-transform peak detection (`cv2.distanceTransform`), V1 uses two-pass chamfer peak splitting, both apply configurable radial cap-height parallax compensation, X-axis jaw-footprint clearance-first peeling (`blocked_sides = 0 → 1 → 2`), bridge-occlusion masking (`±35 mm` around `BIN_Y`) with mandatory clear-FOV verification parking (`CMD_PARK_FOR_SCAN` `0xB5` → `CMD_FINISH_SESSION` `0xB6`), and 3-attempt missed-pick quarantine to prevent infinite loops. Legacy multi-cap batches (`0x5A`, paced in 32-byte chunks with 2 ms pauses) remain supported.
 5. **Dynamic Supervision, Guarded Heartbeat & Controlled Comms-Loss Finish-and-Park**: Realistic per-cap cycles at `70 mm/s` (`2800 steps/s`) and `150 mm/s²` range from **~5–13 s/cap** (including `1.92 s` fixed servo/settle dwells). V2 runs a guarded background heartbeat thread (`_GuardedHeartbeatSupervisor`) emitting `0xF0` every `250 ms` across camera captures and OpenCV passes while enforcing a bounded `3.5 s` vision liveness deadline (stopping automatically on deadlock or serial disconnect); V1 interleaves `0xF0` pings mid-stream inside `receiveFrameWithHeartbeat()`. On UART heartbeat loss (`>1.2 s`), if a scanned target is already actively dispatched (`inActiveCapCycle`), the Mega finishes **only that one active commanded cycle** (cap possession is unverified unless optional `HAS_GRIP_SENSOR = 1` on Pin 26 is wired, which skips/aborts blind bin drops on verified miss/slip), then parks cleanly at **`(0, 0)`** (`STATE_FAILSAFE_PARKING`), disables steppers, emits `CMD_RECOVERY_HALT`, and latches `STATE_FAILSAFE_HALT` requiring explicit operator re-arm + re-home (no 3-ping auto-recovery). Hardwired E-stop and NC limits remain active throughout.
-6. **Power Architecture & Driver Current Formula**: The 12V SMPS feeds **three separate regulated branches sharing a common star ground** (NOT galvanically isolated). Feed regulated 5V to Mega's `5V` pin (NOT `VIN`, which requires 7–12V; guard against USB backfeed when flashing). Inspect the exact sense resistor `R_sense` on your TMC2208 carrier and compute run current using the ADI/Trinamic Rev 1.13 equation:
+6. **Power Architecture & Driver Current Formula**: In V2, the 12V SMPS feeds **Branch A** (steppers + LED light plate) and **Branch B** (`5V/5A` servo buck), while a dedicated **`5V/2.4A–3A` Powerbank** feeds **Branch C** (`Pi PWR IN → LCD + IMX219 + Mega USB-B`), all sharing a **common star ground** (`< 0.5 Ω`, NOT galvanically isolated). Do NOT tie an external 5V buck to Mega `5V` or `VIN` when V2 USB-B powers Mega (`VIN` requires 7–12V in V1 only; guard against USB backfeed). Inspect the exact sense resistor `R_sense` on your TMC2208 carrier and compute run current using the ADI/Trinamic Rev 1.13 equation:
    ```text
    I_RMS = (0.325 V / (R_sense + 0.03 Ω)) * (1 / √2) * (V_ref / 2.5 V)
    ```
    Verify exact servo SKU voltage (original TowerPro MG90S is rated at `4.8 V` nominal), stall current, wire gauges, branch fuses, and PCA9685 `V+` terminal ratings.
-7. **V2 3.5" SPI LCD (Bookworm OS Lite) & Micro-USB OTG CH9102/CP2102 Setup**:
+7. **V2 3.5" SPI LCD (Bookworm OS Lite) & Direct Micro-USB OTG → Mega USB-B Setup**:
    - **OS & Native HUD (Do NOT install Desktop/Chromium on 512 MB RAM):** Keep Raspberry Pi OS Lite (64-bit Bookworm) so background browser memory never starves the 250 ms heartbeat or 800 ms bin-side scan window. Configure `/boot/firmware/config.txt` with the kernel's native DRM overlay (do not use legacy `LCD-show` / `fbcp` scripts):
      ```ini
      dtparam=spi=on
@@ -77,13 +77,13 @@ Pin exact cores and libraries before building so `camera_config_t` fields, `Acce
      #dtoverlay=vc4-kms-v3d
      dtoverlay=piscreen,drm,speed=18000000,rotate=90
      ```
-   - **Persistent USB-to-TTL Rule (CH9102 / CP2102):** Many affordable CP2102 listings ship with the **WCH CH9102** chip (VID `1a86`), which enumerates as `/dev/ttyUSB0` or `/dev/ttyACM0` under Bookworm. Install [`v2_pizero2w/99-capsorter-mega.rules`](v2_pizero2w/99-capsorter-mega.rules) so both CH9102 and genuine Silicon Labs CP2102 bind cleanly to `/dev/capsorter_mega`:
+   - **Persistent Mega USB-B Rule (`ATmega16U2` / `CH340G` / `CP2102`) & `-hupcl`:** Genuine Arduino Mega 2560 Rev3 boards (`2341:0042` / `2a03:0042`) enumerate as `/dev/ttyACM0`, while CH340G clones (`1a86:7523`) enumerate as `/dev/ttyUSB0`. Install [`v2_pizero2w/99-capsorter-mega.rules`](v2_pizero2w/99-capsorter-mega.rules) so every variant binds to `/dev/capsorter_mega` with `HUPCL` disabled (`-hupcl`) to suppress DTR reset pulses on close/reopen:
      ```bash
      sudo cp firmware/v2_pizero2w/99-capsorter-mega.rules /etc/udev/rules.d/
      sudo udevadm control --reload-rules && sudo udevadm trigger
      python3 firmware/v2_pizero2w/pi_zero_vision.py --enable-lcd --fb-device /dev/fb0
      ```
-   - **Wiring & Electrical Safety:** Power the Pi Zero 2 W through its **`PWR IN` Micro-USB port** (≥20 AWG from Branch C 5V/3A buck) because the 3.5" LCD covers Header Pins 1–26. Plug the Official Micro-USB OTG adapter + CH9102/CP2102 module into the inner **`USB` data port** (leaving the 22-pin CSI port for the 8MP IMX219 camera; a USB webcam now requires a USB hub). Route CH9102/CP2102 `TXD` & `RXD` through the 4-channel bidirectional level shifter (`LV` ← converter `3V3`, `HV` ← Mega `5V`, shared `GND`) to Mega `Serial1` (Pins 19/18). **NEVER connect the converter's `+5V` pin to the Mega `5V` rail.**
+   - **Wiring, Powerbank & DTR Safety:** Power Pi Zero 2 W through **`PWR IN` Micro-USB** using a short `≤ 0.5 m` (`20 AWG`) cable from one active output port of a `5V / 2.4A–3A` powerbank (the 3.5" LCD covers Header Pins 1–26). Connect Official Micro-USB OTG adapter (Pi inner `USB` DATA port) → shielded **USB-A-to-USB-B cable** → Mega USB-B (`VISION_USE_USB_SERIAL 1` mutes ASCII Serial prints on USB-B so `'['` `0x5B` never corrupts binary frames). Plug Mega USB-B before powering on the powerbank, switch **Powerbank ON before `12V` SMPS ON**, leave Mega `5V`/`VIN` unconnected externally, tie Mega/PCA9685/TMC2208 `GND` to SMPS/Buck `-V` Star Ground, unplug from Pi to flash Mega from a laptop, and optionally fit a removable **`10 µF` `RESET–GND` cap** during autonomous runs so USB reconnects cannot reset past `FAILSAFE_HALT`.
 8. **Fail-Closed Camera Calibration**:
    - **V2**: Run `fisheye_calibrate.py` with real checkerboard images and measured board fiducials for your exact camera and resolution:
      ```bash
@@ -103,8 +103,8 @@ Pin exact cores and libraries before building so `camera_config_t` fields, `Acce
 ## Required Bench Validation Before Relying on Either Design
 
 - [ ] Confirm exact hardware SKUs (SMPS, buck converters, TMC2208 carrier & `R_sense`, NEMA 17, MG90S servo voltage/torque, fuses, wire gauges, connectors) and compile with the pinned cores/libraries above.
-- [ ] Measure all power rails, transients, motor current, and driver/servo temperatures under simultaneous load (including Pi `PWR IN` 5V voltage drop with 3.5" SPI LCD backlight + IMX219 + CH9102 active; confirm `vcgencmd get_throttled` = `0x0`); verify UART logic levels at Mega `RX1` (5V) and CH9102 `RXD` (3.3V) with a multimeter/oscilloscope and confirm CH9102 `+5V` is disconnected.
-- [ ] Verify `/dev/fb0` (480×320 RGB565), XPT2046 resistive touch calibration (`lcd_hud.py --demo`), `/dev/capsorter_mega` udev symlink, and clean USB-TTL unplug/replug `LINK_LOST` recovery + touchscreen `RE-ARM & HOME` (`0xB4`).
+- [ ] Measure all power rails, transients, motor current, and driver/servo temperatures under simultaneous load (V2: confirm `vcgencmd get_throttled` = `0x0` on Pi Powerbank `PWR IN` and Mega `5V` pin `>= 4.75 V` with 3.5" SPI LCD backlight + IMX219 + Mega active, plus Star GND `< 0.5 Ω`); in V1, verify UART logic levels at Mega `RX1` (5V) and Teensy `RX1` (3.3V).
+- [ ] Verify `/dev/fb0` (480×320 RGB565), XPT2046 resistive touch calibration (`lcd_hud.py --demo`), `/dev/capsorter_mega` udev symlink (`-hupcl`), and clean USB-B unplug/replug `LINK_LOST` recovery + touchscreen `RE-ARM & HOME` (`0xB4`) without unintended DTR boot-homing.
 - [ ] Test hardwired E-stop and X/Y/Z limit switches during motion (both open and shorted wiring), measure stop time/distance, inspect Z-axis behavior when actuator power is cut, and verify deliberate re-arm + re-home is required.
 - [ ] Test homing from multiple starting points including near maximum X/Y travel and verify no host sends motion data before `CMD_STATUS_READY`.
 - [ ] Time short and long moves, run batches of increasing size through completion, and drop UART at every pick-and-place stage (including empty/missed picks) to confirm safe halt and zero unintended motion on link return.

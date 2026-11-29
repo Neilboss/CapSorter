@@ -1,15 +1,22 @@
-# CapSorter V2 Persistent USB-to-TTL Serial Symlink (/dev/capsorter_mega)
+# CapSorter V2 Persistent Arduino Mega USB-B Serial Symlink (/dev/capsorter_mega)
 # Install on Raspberry Pi Zero 2 W (Bookworm OS Lite):
 #   sudo cp 99-capsorter-mega.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 #
-# Matches both WCH CH9102 ("CP2102 CH9102 Affordable Version", VID 1a86)
-# and genuine Silicon Labs CP2102/CP2102N (VID 10c4) over Micro-USB OTG.
+# Matches genuine Arduino Mega 2560 Rev3/R2 (ATmega16U2 -> /dev/ttyACM*),
+# CH340G Mega clones (VID 1a86 PID 7523 -> /dev/ttyUSB*), FTDI bridges, and
+# CP2102/CH9102 USB-serial chips, while clearing HUPCL to reduce DTR resets.
 
-# WCH CH9102 / CH343 / CH340 USB-to-UART converters (ttyUSB* or ttyACM*)
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660"
+# Genuine Arduino Mega 2560 Rev3 / R2 & Arduino Srl (ATmega16U2)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0042", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0010", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2a03", ATTRS{idProduct}=="0042", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
 
-# Genuine Silicon Labs CP2102 / CP2102N USB-to-UART bridge
-SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660"
+# Clone Arduino Mega 2560 (CH340G) + WCH USB-serial bridges
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+
+# FTDI FT232R & Silicon Labs CP2102 / CP2102N USB-serial bridges
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="capsorter_mega", GROUP="dialout", MODE="0660", RUN+="/bin/stty -F /dev/%k -hupcl"

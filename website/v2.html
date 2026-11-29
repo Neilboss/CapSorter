@@ -594,15 +594,15 @@
                 <td class="font-bold text-orange-400">8MP IMX219 Camera<br><span class="text-[11px] font-normal text-slate-400">(USB Webcam needs hub)</span></td>
                 <td class="font-mono text-xs">Sony IMX219 8MP Sensor • 160° Wide-Angle FOV Lens</td>
                 <td>Direct top-down image acquisition of the 300×300 mm board at 640×480 / 1280×720 RGB888 (30 FPS capable).</td>
-                <td class="font-mono text-xs text-orange-300">22-Pin MIPI CSI-2<br><span class="text-[10px] text-slate-400">(USB OTG dedicated to Mega TTL)</span></td>
+                <td class="font-mono text-xs text-orange-300">22-Pin MIPI CSI-2<br><span class="text-[10px] text-slate-400">(USB OTG dedicated to Mega USB-B)</span></td>
                 <td><span class="badge-pill bg-slate-800 text-slate-300 border border-slate-700">3.3V / 1.8V CSI Rail</span></td>
               </tr>
               <tr>
                 <td class="font-bold text-cyan-400">Raspberry Pi Zero 2 W<br><span class="text-[11px] font-normal text-emerald-400">(Replaces Teensy + ESP32)</span></td>
                 <td class="font-mono text-xs">Quad-Core 64-bit ARM Cortex-A53 @ 1.0 GHz • 512 MB RAM • 16 GB microSD</td>
-                <td>Captures camera frame via <code class="text-cyan-300">Picamera2</code>, executes OpenCV 160° fisheye undistortion, HSV color segmentation, distance-transform splitting, 3×3 homography, renders the native 480×320 SPI LCD HUD, and streams targets to Mega via OTG USB-TTL.</td>
+                <td>Captures camera frame via <code class="text-cyan-300">Picamera2</code>, executes OpenCV 160° fisheye undistortion, HSV color segmentation, distance-transform splitting, 3×3 homography, renders the native 480×320 SPI LCD HUD, and streams targets directly to Mega via USB-B.</td>
                 <td class="font-mono text-xs text-cyan-300">MIPI CSI-2 In, GPIO 1–26 SPI0 LCD &amp;<br>Micro-USB OTG Out</td>
-                <td><span class="badge-pill bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">5V PWR IN / 3.3V GPIO</span></td>
+                <td><span class="badge-pill bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">5V Powerbank / 3.3V GPIO</span></td>
               </tr>
               <tr>
                 <td class="font-bold text-sky-400">3.5" SPI Touch LCD V3.0<br><span class="text-[11px] font-normal text-slate-400">(Robu.in SKU 76167)</span></td>
@@ -612,17 +612,17 @@
                 <td><span class="badge-pill bg-sky-500/10 text-sky-300 border border-sky-500/30">5V / 3.3V via Pi Header</span></td>
               </tr>
               <tr>
-                <td class="font-bold text-amber-400">OTG Adapter + CH9102 / CP2102<br><span class="text-[11px] font-normal text-slate-400">(USB-to-TTL Bridge)</span></td>
-                <td class="font-mono text-xs">Official Micro-USB OTG + WCH CH9102 / CP2102 UART Module</td>
-                <td>Replaces GPIO 14/15 UART0 (covered by LCD) with a persistent USB serial bridge (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200 baud) feeding Mega Serial1 through the 3.3V/5V shifter.</td>
-                <td class="font-mono text-xs text-amber-300">Pi USB Data Port ⟶<br>TXD / RXD / GND (No +5V!)</td>
-                <td><span class="badge-pill bg-amber-500/10 text-amber-300 border border-amber-500/30">5V VBUS / 3.3V TTL I/O</span></td>
+                <td class="font-bold text-amber-400">Direct USB OTG + USB-A/B Cable<br><span class="text-[11px] font-normal text-slate-400">(No TTL Bridge / Shifter)</span></td>
+                <td class="font-mono text-xs">Official Micro-USB OTG + Shielded USB-A-to-USB-B Cable</td>
+                <td>Replaces GPIO 14/15 UART0 (covered by LCD) with a direct USB serial link (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200 baud, <code class="text-amber-300">-hupcl</code>) to Mega onboard USB-B (<code class="text-emerald-300">Serial</code>).</td>
+                <td class="font-mono text-xs text-amber-300">Pi USB DATA Port ⟶<br>Mega USB Type-B</td>
+                <td><span class="badge-pill bg-amber-500/10 text-amber-300 border border-amber-500/30">5V USB Power + Data</span></td>
               </tr>
               <tr>
                 <td class="font-bold text-emerald-400">Arduino Mega 2560</td>
                 <td class="font-mono text-xs">ATmega2560 @ 16 MHz (8 KB SRAM)</td>
                 <td>Receives coordinate batch from Pi Zero 2 W, generates deterministic STEP/DIR pulse trains, polls X/Y/Z NC limit switches &amp; E-stop sense, sequences PCA9685 servos, and enforces comms-loss fail-safe halt.</td>
-                <td class="font-mono text-xs text-emerald-300">UART1 (Pins 18/19) &amp;<br>Hardware I2C (20/21)</td>
+                <td class="font-mono text-xs text-emerald-300">USB-B <code class="text-emerald-300">Serial</code> (V2) &amp;<br>Hardware I2C (20/21)</td>
                 <td><span class="badge-pill bg-amber-500/10 text-amber-300 border border-amber-500/30">5V Logic</span></td>
               </tr>
               <tr>
@@ -688,11 +688,11 @@
             </div>
           </div>
 
-          <!-- Bus 2: Micro-USB OTG -> CH9102/CP2102 -> Level Shifter -->
+          <!-- Bus 2: Micro-USB OTG -> USB-A-to-USB-B -> Mega USB-B -->
           <div class="flex flex-col items-center text-slate-500 text-xs font-mono py-1 text-center">
             <i data-lucide="arrow-down-up" class="w-4 h-4 text-emerald-400"></i>
-            <span class="text-[11px] text-emerald-300 font-semibold">Micro-USB OTG → CH9102 / CP2102 USB-TTL (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200 Baud) → 3.3V ⇄ 5V Level Shifter</span>
-            <span class="text-[10px] text-slate-400">18B Single-Cap Targets (<code class="text-cyan-300">0x5B</code>), CRC16-CCITT Verification, 250 ms Heartbeat &amp; Mega <code class="text-emerald-300">Serial1</code> (Pins 18/19)</span>
+            <span class="text-[11px] text-emerald-300 font-semibold">Micro-USB OTG → Shielded USB-A-to-USB-B Cable (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200 Baud, No Shifter)</span>
+            <span class="text-[10px] text-slate-400">18B Single-Cap Targets (<code class="text-cyan-300">0x5B</code>), CRC16-CCITT Verification, 250 ms Heartbeat &amp; Mega USB-B <code class="text-emerald-300">Serial</code></span>
           </div>
 
           <!-- Node 3: Arduino Mega 2560 -->
@@ -1057,18 +1057,18 @@
               </tr>
               <tr data-status="purchase">
                 <td class="font-mono text-slate-400">15</td>
-                <td class="font-bold text-cyan-400">5V 3A Logic Buck</td>
-                <td class="font-mono text-xs">Regulated step-down for Pi Zero 2 W (PWR IN) &amp; Mega (verify exact SKU)</td>
+                <td class="font-bold text-cyan-400">5V / 2.4A–3A USB Powerbank</td>
+                <td class="font-mono text-xs">Dedicated single-port-active 5V powerbank + ≤0.5 m 20 AWG Micro-USB cable</td>
                 <td class="font-mono">1</td>
-                <td>Separate regulated 5V branch for Pi Zero 2 W (via Micro-USB PWR IN), 3.5" LCD, IMX219, CH9102 &amp; Mega 5V pin (~1.4 A peak)</td>
+                <td>Always-on Branch C logic rail into Pi PWR IN → 3.5" LCD, IMX219 &amp; Mega USB-B (~0.95–1.18 A peak)</td>
                 <td><span class="badge-pill bg-amber-500/10 text-amber-400 border border-amber-500/30">To Purchase</span></td>
               </tr>
               <tr data-status="purchase">
                 <td class="font-mono text-slate-400">16</td>
-                <td class="font-bold text-red-400">Logic Level Shifter</td>
-                <td class="font-mono text-xs">4-channel bidirectional (5V ⇄ 3.3V)</td>
+                <td class="font-bold text-sky-400">Shielded USB-A-to-USB-B Cable</td>
+                <td class="font-mono text-xs">≤ 0.5–1.0 m ferrite-shielded Type-A Male to Type-B Male + optional 10 µF RESET–GND cap</td>
                 <td class="font-mono">1</td>
-                <td>Shifts CH9102/CP2102 TXD &amp; RXD (3.3V, LV fed from converter 3V3) to Mega 5V Serial1 with full noise margin</td>
+                <td>Direct V2 /dev/capsorter_mega link from OTG adapter to Mega USB-B (removes V2 shifter &amp; USB-TTL)</td>
                 <td><span class="badge-pill bg-amber-500/10 text-amber-400 border border-amber-500/30">To Purchase</span></td>
               </tr>
               <tr data-status="purchase">
@@ -1092,16 +1092,8 @@
                 <td class="font-bold text-amber-400">Official Micro-USB OTG Adapter</td>
                 <td class="font-mono text-xs">Raspberry Pi Official Micro USB-B Male to USB-A Female OTG Cable</td>
                 <td class="font-mono">1</td>
-                <td>Exposes USB-A host port from Pi Zero 2 W inner USB data receptacle for USB-TTL link</td>
+                <td>Exposes USB-A host port from Pi Zero 2 W inner USB data receptacle for USB-A/B Mega link</td>
                 <td><span class="badge-pill bg-amber-500/10 text-amber-400 border border-amber-500/30">To Purchase</span></td>
-              </tr>
-              <tr data-status="purchase">
-                <td class="font-mono text-slate-400">20</td>
-                <td class="font-bold text-amber-400">CP2102 / CH9102 USB-to-TTL Module</td>
-                <td class="font-mono text-xs">USB 2.0 to TTL UART Converter (KaarBuddy CH9102 / CP2102 5-pin: 3V3, TXD, RXD, GND, +5V)</td>
-                <td class="font-mono">1</td>
-                <td>Provides /dev/capsorter_mega UART bridge to Mega Serial1 while GPIO 1–26 drive the 3.5" LCD</td>
-                <td><span class="badge-pill bg-amber-500/10 text-amber-400 border border-amber-500/30">To Purchase (~₹180)</span></td>
               </tr>
             </tbody>
           </table>
@@ -1203,18 +1195,18 @@
               <div class="w-14 h-14 rounded-2xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center shadow-lg shadow-cyan-500/15">
                 <i data-lucide="network" class="w-7 h-7 text-cyan-400"></i>
               </div>
-              <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-300/80">OTG USB-TTL • CRC16-CCITT</span>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-300/80">OTG USB-B • CRC16-CCITT</span>
             </div>
             <div class="flex items-center justify-between mb-2">
               <span class="font-mono text-xs text-amber-400 font-bold">STAGE 04</span>
               <span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px]">Pi ⇄ Mega Link</span>
             </div>
-            <h3 class="font-bold text-white text-base mb-2">Pi OTG USB-TTL to Mega Serial1 Link</h3>
+            <h3 class="font-bold text-white text-base mb-2">Pi OTG to Mega USB-B Serial Link</h3>
             <ul class="text-xs text-slate-300 space-y-1.5 mb-4">
-              <li>• Connect Pi <code class="text-amber-300">USB</code> OTG → CH9102/CP2102 → 3.3V/5V Shifter → Mega Serial1 (leave converter <code class="text-red-300">+5V</code> disconnected!)</li>
-              <li>• Install <code class="text-cyan-300">99-capsorter-mega.rules</code> for persistent <code class="text-cyan-300">/dev/capsorter_mega</code></li>
+              <li>• Connect Pi <code class="text-amber-300">USB</code> OTG → Shielded USB-A-to-USB-B → Mega USB-B (leave Mega <code class="text-red-300">5V</code>/<code class="text-red-300">VIN</code> unpowered externally!)</li>
+              <li>• Install <code class="text-cyan-300">99-capsorter-mega.rules</code> (<code class="text-cyan-300">/dev/capsorter_mega</code>, <code class="text-cyan-300">-hupcl</code> for ATmega16U2 &amp; CH340G)</li>
               <li>• Pack 18B CRC16-CCITT targets (<code class="text-cyan-300">0x5B</code>) with 250 ms heartbeats</li>
-              <li>• Test USB-TTL unplug mid-cycle &amp; touchscreen Re-Arm recovery</li>
+              <li>• Test USB-B unplug mid-cycle &amp; touchscreen Re-Arm (with 10 µF anti-DTR cap)</li>
             </ul>
           </div>
           <div class="p-2.5 rounded bg-slate-900 border border-white/5 text-[11px] text-amber-300 font-mono">
@@ -1686,33 +1678,36 @@
             </ul>
           </div>
 
-          <!-- Branch C: Logic (Pi Zero 2 W + Mega) -->
+          <!-- Branch C: Logic (Powerbank -> Pi + LCD + Mega USB) -->
           <div class="p-5 rounded-xl bg-slate-900 border border-cyan-500/40">
             <div class="flex items-center justify-between mb-3">
               <span class="badge-pill badge-cyan text-[10px]">Power Branch C</span>
-              <span class="font-mono text-xs font-bold text-cyan-400">5V / 3A Regulated</span>
+              <span class="font-mono text-xs font-bold text-cyan-400">5V / 2.4A–3A Powerbank</span>
             </div>
             <h4 class="font-bold text-white text-base mb-2">Pi Zero 2 W, 3.5" LCD &amp; Mega Logic</h4>
             <p class="text-xs text-slate-300 leading-relaxed mb-4">
-              Separate regulated 5V logic rail (common star GND — not galvanically isolated) powering Pi Zero 2 W via <strong class="text-cyan-300">Micro-USB PWR IN</strong> (since the 3.5" LCD covers Header Pins 1–26), Arduino Mega 5V pin, and PCA9685 VCC. Peak Branch C draw ≈ 1.4 A (including ~160 mA LCD backlight &amp; ~30 mA CH9102); verify wire gauges (≥20 AWG to PWR IN), fuses &amp; voltage drop.
+              Dedicated always-on 5V USB powerbank rail (common star GND — not galvanically isolated) powering Pi Zero 2 W via <strong class="text-cyan-300">Micro-USB PWR IN</strong> (≤0.5 m 20 AWG cable; since the 3.5" LCD covers Header Pins 1–26), 3.5" LCD (~160 mA), IMX219 CSI, and Arduino Mega 2560 USB-B (500 mA polyfuse, ~0.95–1.18 A combined peak). E-Stop Pole 1 still hard-cuts Branches A &amp; B cleanly while keeping Pi/Mega telemetry live.
             </p>
             <ul class="text-xs text-slate-400 space-y-1 font-mono">
-              <li>• Pi Zero 2 W via <span class="text-cyan-300">Micro-USB PWR IN</span> (NOT blocked Pins 2/4/6!)</li>
-              <li>• 3.5" SPI LCD (~160 mA) &amp; IMX219 CSI + OTG CH9102 (~30 mA) fed via Pi</li>
-              <li>• Arduino Mega 2560 5V pin (NOT VIN; avoid USB backfeed) &amp; PCA9685 VCC</li>
+              <li>• Single active port on powerbank into <span class="text-cyan-300">Pi PWR IN</span> (no hot-plug!)</li>
+              <li>• Pi OTG → USB-A/B powers Mega logic (TMC2208 VIO &amp; PCA9685 VCC only)</li>
+              <li>• Leave Mega <span class="text-red-300">5V or VIN</span> disconnected externally; tie Star GND (&lt;0.5 Ω)</li>
             </ul>
           </div>
 
         </div>
 
-        <!-- Level Shifter & CH9102/CP2102 Safety Box -->
+        <!-- USB-B Power, Star Ground & DTR Reset Safety Box -->
         <div class="mt-6 p-4 rounded-xl bg-red-950/40 border border-red-500/40 flex items-start gap-4">
           <div class="p-2 rounded-lg bg-red-500/20 text-red-400 shrink-0">
             <i data-lucide="shield-alert" class="w-5 h-5"></i>
           </div>
           <div class="text-xs text-slate-300 leading-relaxed">
-            <strong class="text-red-300 text-sm block mb-1">MANDATORY USB-TTL (CH9102 / CP2102) &amp; 3.3V ⇄ 5V LEVEL SHIFTER SAFETY RULES:</strong>
-            Because the 3.5" SPI LCD occupies Pi GPIO pins 1–26, UART connects via the Pi's inner <code class="text-amber-300">USB</code> OTG port → <strong>CP2102 / CH9102 USB-to-TTL module</strong>. Affordable CH9102/CP2102 modules run at <strong>3.3V UART logic</strong>, whereas Arduino Mega 2560 <code class="text-red-300">Serial1</code> operates at <strong>5.0V TTL</strong> (<code class="text-slate-200">V_IH ≥ 3.0V</code>). Route BOTH <code class="text-cyan-300">TXD</code> and <code class="text-cyan-300">RXD</code> through the <strong>4-channel bidirectional level shifter</strong> (<code class="text-cyan-300">LV</code> ← converter <code class="text-cyan-300">3V3</code> pin, <code class="text-emerald-300">HV</code> ← Mega <code class="text-emerald-300">5V</code>). <strong class="text-red-300">NEVER connect the converter's <code class="text-red-200">+5V</code> pin to the Mega 5V rail</strong>—it is wired to Pi USB OTG VBUS and would cause power-rail backfeed!
+            <strong class="text-red-300 text-sm block mb-1">MANDATORY V2 USB-B POWER, STAR GROUND &amp; DTR SAFETY RULES:</strong>
+            Connecting Pi Zero 2 W directly to Mega's onboard <code class="text-cyan-300">USB-B Serial</code> port eliminates V2's external USB-TTL module and 3.3V/5V shifter, while enforcing three safety rules:
+            <strong>(1) No Dual-5V Feed:</strong> Never wire an external 5V buck/SMPS to Mega <code class="text-red-200">5V</code> or <code class="text-red-200">VIN</code> while powered over USB-B, and keep MG90S servos (<code class="text-cyan-300">PCA9685 V+</code>) strictly on Branch B.
+            <strong>(2) Common Star GND &amp; Power Order:</strong> Tie Mega <code class="text-emerald-300">GND</code>, PCA9685 <code class="text-emerald-300">GND</code>, and TMC2208 logic <code class="text-emerald-300">GND</code> directly to SMPS/Branch B <code class="text-emerald-300">-V</code> (&lt;0.5 Ω); plug USB-B before powering on the powerbank, turn Powerbank ON before 12V SMPS ON, and confirm <code class="text-cyan-300">vcgencmd get_throttled == 0x0</code>.
+            <strong>(3) Clean Binary Serial &amp; DTR Protection:</strong> Keep <code class="text-cyan-300">VISION_USE_USB_SERIAL 1</code> (mutes ASCII prints so <code class="text-amber-300">'['</code> <code class="text-amber-300">0x5B</code> cannot corrupt binary packets) and fit an optional removable <code class="text-emerald-300">10 µF</code> cap on <code class="text-emerald-300">RESET–GND</code> during autonomous runs (alongside udev <code class="text-cyan-300">-hupcl</code> + <code class="text-cyan-300">dtr=False</code>) so USB reconnects never reset Mega past <code class="text-red-300">FAILSAFE_HALT</code>.
           </div>
         </div>
 
@@ -1776,12 +1771,12 @@
                 <td>Requires 15-to-22 pin Pi Zero ribbon cable</td>
               </tr>
               <tr data-controller="pizero">
-                <td class="font-bold text-cyan-400">5V 3A Logic Buck ⟶ Pi Zero 2W</td>
-                <td class="font-mono text-xs">Buck 5V+ &amp; GND (≥20 AWG)</td>
+                <td class="font-bold text-cyan-400">5V Powerbank ⟶ Pi Zero 2W</td>
+                <td class="font-mono text-xs">Powerbank Single USB-A (≤0.5 m 20 AWG)</td>
                 <td class="font-mono text-xs">Pi Micro-USB PWR IN (or PP1/PP6 pads)</td>
-                <td>Regulated 5V DC Power to Pi Zero 2 W + 3.5" LCD + CSI + OTG</td>
-                <td><span class="badge-pill bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">5.0V ± 0.1V DC</span></td>
-                <td>Header Pins 2/4/6 are covered by the 3.5" LCD — MUST use PWR IN port</td>
+                <td>5V DC Power to Pi Zero 2 W + 3.5" LCD + CSI + Mega USB-B Logic</td>
+                <td><span class="badge-pill bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">5.0V USB DC</span></td>
+                <td>Header Pins 2/4/6 covered by 3.5" LCD; keep 2nd port empty, check <code class="text-cyan-300">get_throttled == 0x0</code></td>
               </tr>
               <tr data-controller="pizero">
                 <td class="font-bold text-sky-400">Pi Zero 2W ⇄ 3.5" SPI Touch LCD</td>
@@ -1792,38 +1787,20 @@
                 <td>Bookworm OS Lite: <code class="text-cyan-300">dtoverlay=piscreen,drm,speed=18000000,rotate=90</code></td>
               </tr>
               <tr data-controller="pizero">
-                <td class="font-bold text-amber-400">Pi Zero 2W ⇄ CH9102 / CP2102</td>
+                <td class="font-bold text-amber-400">Pi Zero 2W ⇄ Arduino Mega 2560</td>
                 <td class="font-mono text-xs">Pi Inner Micro-USB DATA Port</td>
-                <td class="font-mono text-xs">Official OTG Adapter ⟶ CH9102/CP2102 USB-A</td>
-                <td>USB-to-TTL Serial Bridge (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200)</td>
-                <td><span class="badge-pill bg-amber-500/10 text-amber-300 border border-amber-500/30">5V USB / 3.3V TTL</span></td>
-                <td>Leave CH9102 <strong class="text-red-300">+5V pin DISCONNECTED</strong>; install udev rule</td>
-              </tr>
-              <tr data-controller="pizero">
-                <td class="font-bold text-cyan-400">CH9102 / CP2102 ⟶ Level Shifter</td>
-                <td class="font-mono text-xs">Converter 3V3 &amp; GND Pins</td>
-                <td class="font-mono text-xs">Shifter LV Ref &amp; Common Star GND</td>
-                <td>Low-Voltage 3.3V Reference (replaces covered Pi Pin 1)</td>
-                <td><span class="badge-pill bg-slate-800 text-cyan-300 border border-slate-700">3.3V Ref</span></td>
-                <td>Shifter HV Ref connects to Mega / Branch C 5V rail</td>
-              </tr>
-
-              <!-- CH9102/CP2102 to Mega -->
-              <tr data-controller="pizero">
-                <td class="font-bold text-cyan-400">Pi (CH9102/CP2102) ⟶ Mega</td>
-                <td class="font-mono text-xs">Converter TXD Pin</td>
-                <td class="font-mono text-xs">Shifter LV1 ⟶ HV1 ⟶ Mega Pin 19 (RX1)</td>
-                <td>18B Single-Cap Targets (0x5B) &amp; 250 ms Heartbeat (115,200)</td>
-                <td><span class="badge-pill bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">3.3V ⟶ Shifter ⟶ 5V</span></td>
-                <td>Guarantees full 5V noise margin at ATmega2560 RX1</td>
+                <td class="font-mono text-xs">Official OTG Adapter ⟶ USB-A/B Cable ⟶ Mega USB-B</td>
+                <td>Direct USB-Serial Binary Protocol (<code class="text-amber-300">/dev/capsorter_mega</code> @ 115,200, 0x5B &amp; 0xF0) + 5V Logic</td>
+                <td><span class="badge-pill bg-amber-500/10 text-amber-300 border border-amber-500/30">5V USB / Differential D+ D-</span></td>
+                <td>No shifter needed; <code class="text-cyan-300">VISION_USE_USB_SERIAL 1</code>, udev <code class="text-cyan-300">-hupcl</code>, <code class="text-cyan-300">dtr=False</code>, unplug Pi when flashing!</td>
               </tr>
               <tr data-controller="mega">
-                <td class="font-bold text-emerald-400">Mega ⟶ Pi (CH9102/CP2102)</td>
-                <td class="font-mono text-xs">Mega Pin 18 (TX1)</td>
-                <td class="font-mono text-xs">Shifter HV2 ⟶ LV2 ⟶ Converter RXD Pin</td>
-                <td>ACK, SCAN_WINDOW_OPEN, AWAIT_NEXT &amp; Fault Telemetry</td>
-                <td><span class="badge-pill bg-red-500/20 text-red-300 border border-red-500/40">5V ⟶ Level Shifter ⟶ 3.3V</span></td>
-                <td>Protects 3.3V CH9102/CP2102 RXD; keeps Mega USB-B free!</td>
+                <td class="font-bold text-emerald-400">Mega Common Star Ground</td>
+                <td class="font-mono text-xs">Mega GND + PCA9685 GND + TMC2208 GND</td>
+                <td class="font-mono text-xs">12V SMPS &amp; Branch B Buck -V Star Point</td>
+                <td>Shared 0V Reference Across Powerbank Logic &amp; 12V/5V Actuator Rails</td>
+                <td><span class="badge-pill bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">&lt; 0.5 Ω Return</span></td>
+                <td>Mandatory continuity check before power-on; leave Mega <code class="text-red-300">5V or VIN</code> unconnected externally</td>
               </tr>
 
               <!-- Mega to TMC2208 Stepper X & Y -->
@@ -2119,8 +2096,7 @@
 # Hardware: Quad-Core Cortex-A53 @ 1 GHz | 512 MB RAM | 16 GB microSD
 # Display:  3.5" SPI Touch LCD V3.0 (480x320, GPIO Pins 1-26 -&gt; /dev/fb0 HUD)
 # Camera:   8MP Sony IMX219 160-deg CSI Camera (top-center, looking straight down)
-# Link:     Micro-USB OTG -&gt; CH9102/CP2102 USB-TTL (/dev/capsorter_mega @ 115200)
-#           &lt;-&gt; 3.3V/5V Bidirectional Shifter &lt;-&gt; Arduino Mega Serial1 (Pins 18/19)
+# Link:     Micro-USB OTG -&gt; USB-A-to-USB-B Cable -&gt; Arduino Mega USB-B Serial (/dev/capsorter_mega @ 115200)
 # =========================================================================
 import argparse
 import glob
@@ -2138,6 +2114,7 @@ try:
     HAS_PYSERIAL = True
     SERIAL_EXCEPTIONS = (serial.SerialException, OSError)
 except ImportError:
+    serial = None
     HAS_PYSERIAL = False
     SERIAL_EXCEPTIONS = (OSError,)
 
@@ -2305,17 +2282,49 @@ class _GuardedHeartbeatSupervisor:
             self._thread = None
 
 
+def open_serial_no_dtr(port: str, baudrate: int = 115200, timeout: float = 0.5):
+    """
+    Opens the Arduino Mega USB-B serial interface while clearing DTR/RTS prior
+    to open() when supported by pyserial, avoiding spurious ATmega2560 resets.
+    Falls back cleanly for minimal Serial mocks in unit tests.
+    """
+    if not HAS_PYSERIAL or serial is None:
+        raise RuntimeError("pyserial is not installed")
+    try:
+        ser = serial.Serial()
+    except TypeError:
+        ser = None
+    if ser is not None and hasattr(ser, "open"):
+        ser.port = port
+        ser.baudrate = baudrate
+        ser.timeout = timeout
+        if hasattr(ser, "dtr"):
+            ser.dtr = False
+        if hasattr(ser, "rts"):
+            ser.rts = False
+        ser.open()
+        return ser
+    ser = serial.Serial(port, baudrate=baudrate, timeout=timeout)
+    try:
+        if hasattr(ser, "dtr"):
+            ser.dtr = False
+        if hasattr(ser, "rts"):
+            ser.rts = False
+    except Exception:
+        pass
+    return ser
+
+
 def resolve_serial_port(
     port_spec: str = DEFAULT_SERIAL_PORT,
     exists_fn=os.path.exists,
     glob_fn=glob.glob,
 ) -&gt; str:
     """
-    Resolves the Arduino Mega serial interface path.
+    Resolves the Arduino Mega USB-B serial interface path.
     In 'auto' mode, prefers the persistent udev symlink (/dev/capsorter_mega)
-    for Micro-USB OTG CH9102/CP2102 converters, then USB-serial devices
-    (/dev/serial/by-id/*, /dev/ttyUSB*, /dev/ttyACM*), falling back to
-    legacy /dev/serial0 if no USB-TTL adapter is present.
+    for Arduino Mega 2560 USB-B (ATmega16U2 / CH340G), then /dev/serial/by-id/*,
+    /dev/ttyACM*, /dev/ttyUSB*, falling back to /dev/serial0 if none are present.
     """
     if port_spec and port_spec != "auto":
         return str(port_spec)
@@ -2324,7 +2333,11 @@ def resolve_serial_port(
         return "/dev/capsorter_mega"
 
     by_id = sorted(glob_fn("/dev/serial/by-id/*"))
-    preferred_tokens = ("ch9102", "ch343", "ch340", "cp210", "1a86", "10c4", "silicon_labs", "wch")
+    preferred_tokens = (
+        "arduino", "2341", "2a03", "mega",
+        "ch340", "ch9102", "ch343", "cp210",
+        "1a86", "10c4", "0403", "ftdi", "silicon_labs", "wch",
+    )
     for path in by_id:
         low = os.path.basename(path).lower()
         if any(tok in low for tok in preferred_tokens):
@@ -2332,7 +2345,7 @@ def resolve_serial_port(
     if by_id:
         return by_id[0]
 
-    for pattern in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+    for pattern in ("/dev/ttyACM*", "/dev/ttyUSB*"):
         matches = sorted(glob_fn(pattern))
         if matches:
             return matches[0]
@@ -2994,15 +3007,15 @@ class PiZeroVisionController:
 
     def reconnect_serial(self) -&gt; bool:
         """
-        (Re-)opens the USB-to-TTL serial bridge (Micro-USB OTG -&gt; CH9102/CP2102)
-        at 115,200 baud. Safe to call after a USB EMI drop or hot-replug.
+        (Re-)opens the direct Arduino Mega USB-B serial connection
+        (Micro-USB OTG -&gt; USB-A-to-USB-B) at 115,200 baud with DTR/RTS suppressed.
         """
         if not HAS_PYSERIAL:
             return False
         self._close_serial()
         self.resolved_serial_port = resolve_serial_port(self.serial_port_spec)
         try:
-            new_uart = serial.Serial(self.resolved_serial_port, baudrate=115200, timeout=0.5)
+            new_uart = open_serial_no_dtr(self.resolved_serial_port, baudrate=115200, timeout=0.5)
             with self._uart_lock:
                 self.uart = new_uart
             self._emit_hud("SERIAL_OPEN", {"serial_port": self.resolved_serial_port, "link_status": "WAIT_MEGA"})
@@ -3010,7 +3023,7 @@ class PiZeroVisionController:
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Failed to open '{self.resolved_serial_port}': {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"serial_port": self.resolved_serial_port, "reason": "USB-TTL OFFLINE"})
+            self._emit_hud("LINK_LOST", {"serial_port": self.resolved_serial_port, "reason": "MEGA USB OFFLINE"})
             return False
 
     def send_rearm_home(self) -&gt; bool:
@@ -3026,7 +3039,7 @@ class PiZeroVisionController:
             return True
         except SERIAL_EXCEPTIONS:
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return False
 
     def write_paced_uart(self, packet: bytes, chunk_size: int = 32, sleep_fn=time.sleep):
@@ -3087,7 +3100,7 @@ class PiZeroVisionController:
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Serial link error during READY poll: {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return False
         return False
 
@@ -3110,7 +3123,7 @@ class PiZeroVisionController:
                         return "FAULT"
                 sleep_fn(0.05)
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL disconnect during target send: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB disconnect during target send: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
         return "NACK"
@@ -3142,7 +3155,7 @@ class PiZeroVisionController:
                 if clock() - start_t &gt; timeout_s:
                     return "TIMEOUT"
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL disconnect awaiting 0x{target_opcode:02X}: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB disconnect awaiting 0x{target_opcode:02X}: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
 
@@ -3294,7 +3307,7 @@ class PiZeroVisionController:
                     if hb_sup is not None:
                         hb_sup.refresh_liveness(max_vision_stall_s)
                         if hb_sup.link_lost:
-                            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                             return _make_result("LINK_LOST")
                         if hb_sup.vision_stalled:
                             self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
@@ -3318,7 +3331,7 @@ class PiZeroVisionController:
                                 self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                                 return _make_result("VISION_STALL")
                             if hb_sup is not None and hb_sup.link_lost:
-                                self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                                self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                                 return _make_result("LINK_LOST")
                             retry_evaluated = self._update_retry_state(
                                 last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
@@ -3357,7 +3370,7 @@ class PiZeroVisionController:
                         self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                         return _make_result("VISION_STALL")
                     if hb_sup is not None and hb_sup.link_lost:
-                        self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                        self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                         return _make_result("LINK_LOST")
                     retry_evaluated = self._update_retry_state(
                         last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
@@ -3423,7 +3436,7 @@ class PiZeroVisionController:
                     self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                     return _make_result("VISION_STALL")
                 if hb_sup is not None and hb_sup.link_lost:
-                    self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                    self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                     return _make_result("LINK_LOST")
                 if not retry_evaluated:
                     self._update_retry_state(
@@ -3472,9 +3485,9 @@ class PiZeroVisionController:
             self._emit_hud("SESSION_COMPLETE", {"picked": picked, "scans": scans})
             return _make_result("MAX_CYCLES")
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL link dropped mid-session: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB link dropped mid-session: {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return _make_result("LINK_LOST")
         finally:
             _stop_hb()
@@ -3543,7 +3556,7 @@ class PiZeroVisionController:
                     )
                     return "TIMEOUT"
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL link dropped during batch supervision: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB link dropped during batch supervision: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
 
@@ -3554,7 +3567,7 @@ def main():
     parser.add_argument("--camera-type", choices=("picamera2_imx219", "usb_v4l2"))
     parser.add_argument(
         "--serial-port", default=DEFAULT_SERIAL_PORT,
-        help="Mega serial port or 'auto' (prefers /dev/capsorter_mega -&gt; /dev/ttyUSB* -&gt; /dev/ttyACM* -&gt; /dev/serial0)",
+        help="Mega USB-B serial port or 'auto' (prefers /dev/capsorter_mega -&gt; /dev/ttyACM* -&gt; /dev/ttyUSB* -&gt; /dev/serial0)",
     )
     parser.add_argument("--bridge-occlusion-mm", type=float, default=BRIDGE_OCCLUSION_HALF_MM)
     parser.add_argument("--jaw-axis", choices=("X", "Y"), default=GRIPPER_JAW_AXIS)
@@ -3602,7 +3615,7 @@ def main():
         while not controller.wait_for_mega_ready(timeout_s=5.0):
             if controller.uart is None:
                 controller.reconnect_serial()
-            print("[V2] Mega not READY (homing, fault latched, or USB-TTL offline); retrying...")
+            print("[V2] Mega not READY (homing, fault latched, or Mega USB offline); retrying...")
             time.sleep(1.0)
         print("[V2] Mega READY. Starting closed-loop bin-side re-imaging vision loop.")
 
@@ -3624,7 +3637,7 @@ def main():
             result = controller.run_closed_loop_sort_session()
             if result["status"] == "LINK_LOST":
                 print(
-                    "[V2] USB-TTL link dropped mid-session; reopening serial port &amp; waiting for operator re-arm...",
+                    "[V2] Mega USB link dropped mid-session; reopening serial port &amp; waiting for operator re-arm...",
                     file=sys.stderr,
                 )
                 controller.reconnect_serial()
@@ -5093,7 +5106,13 @@ if __name__ == "__main__":
 // Status: Pre-Validation Engineering Firmware (requires physical bench tests)
 // Hardware: ATmega2560 @ 16 MHz | 2x TMC2208 Steppers | PCA9685 Servos
 // Wiring:
-//   Serial1 (Pin 19 RX1, Pin 18 TX1) &lt;-&gt; 5V/3.3V Shifter &lt;-&gt; V1 Teensy or V2 Pi Zero 2W (via OTG + CH9102/CP2102)
+//   V2 (VISION_USE_USB_SERIAL = 1, default):
+//     Pi Zero 2 W Inner Micro-USB OTG -&gt; USB-A-to-USB-B Cable -&gt; Mega USB-B (Serial @ 115,200 8N1)
+//     ASCII debug logs are muted (or routed to Serial1 if ENABLE_AUX_SERIAL1_DEBUG=1)
+//     so printable bytes like '[' (0x5B) never collide with binary packet_protocol.h frames.
+//   V1 (VISION_USE_USB_SERIAL = 0):
+//     Teensy 4.1 Serial1 &lt;-&gt; 5V/3.3V Shifter &lt;-&gt; Mega Serial1 (Pin 19 RX1, Pin 18 TX1 @ 115,200)
+//     ASCII debug logs remain active on USB-B Serial Monitor.
 //   X Stepper (TMC2208): STEP = Pin 2, DIR = Pin 5, EN = Pin 8 (Active LOW)
 //   Y Stepper (TMC2208): STEP = Pin 3, DIR = Pin 6, EN = Pin 8 (Active LOW)
 //   Limit Switches (NC to GND, INPUT_PULLUP, polled in loop - Port A has no ISR):
@@ -5109,6 +5128,30 @@ if __name__ == "__main__":
 #include &lt;Adafruit_PWMServoDriver.h&gt;
 #include &lt;AccelStepper.h&gt;
 #include "packet_protocol.h"
+
+// Vision Host Transport Selector:
+//   1 = CapSorter V2 (Pi Zero 2 W direct over Mega USB-B Serial; default)
+//   0 = CapSorter V1 (Teensy 4.1 over 3.3V/5V Shifter to Mega Serial1 Pins 18/19)
+#ifndef VISION_USE_USB_SERIAL
+  #define VISION_USE_USB_SERIAL 1
+#endif
+
+#if VISION_USE_USB_SERIAL
+  #define VISION_SERIAL Serial
+  // Set to 1 ONLY if attaching a spare USB-TTL debug monitor to Mega Pins 18/19
+  #define ENABLE_AUX_SERIAL1_DEBUG 0
+  #if ENABLE_AUX_SERIAL1_DEBUG
+    #define DBG_PRINT(...)   Serial1.print(__VA_ARGS__)
+    #define DBG_PRINTLN(...) Serial1.println(__VA_ARGS__)
+  #else
+    #define DBG_PRINT(...)   do {} while (0)
+    #define DBG_PRINTLN(...) do {} while (0)
+  #endif
+#else
+  #define VISION_SERIAL Serial1
+  #define DBG_PRINT(...)   Serial.print(__VA_ARGS__)
+  #define DBG_PRINTLN(...) Serial.println(__VA_ARGS__)
+#endif
 
 // Pin Definitions
 #define PIN_X_STEP          2
@@ -5305,22 +5348,22 @@ bool isGantryAtTarget() {
 
 void replyStatusQuery() {
   if (currentState == STATE_IDLE &amp;&amp; isHomed &amp;&amp; !commsFaultLatched &amp;&amp; !isEstopActive()) {
-    Serial1.write(CMD_STATUS_READY);
+    VISION_SERIAL.write(CMD_STATUS_READY);
   } else if (currentState == STATE_FAILSAFE_HALT || currentState == STATE_HARD_FAULT) {
-    Serial1.write(CMD_STATUS_FAULT);
+    VISION_SERIAL.write(CMD_STATUS_FAULT);
   } else {
-    Serial1.write(CMD_STATUS_BUSY);
+    VISION_SERIAL.write(CMD_STATUS_BUSY);
   }
 }
 
 void serviceSerialDuringHoming() {
-  // Drain Serial1 non-blockingly while homing so host queries get BUSY and FIFO never stalls
-  while (Serial1.available() &gt; 0) {
-    uint8_t b = (uint8_t)Serial1.read();
+  // Drain host port non-blockingly while homing so queries get BUSY and RX FIFO never stalls
+  while (VISION_SERIAL.available() &gt; 0) {
+    uint8_t b = (uint8_t)VISION_SERIAL.read();
     if (b == CMD_QUERY_STATUS) {
-      Serial1.write(CMD_STATUS_BUSY);
+      VISION_SERIAL.write(CMD_STATUS_BUSY);
     } else if (b == PROTOCOL_MAGIC_BYTE || b == PROTOCOL_SINGLE_MAGIC) {
-      Serial1.write(CMD_BATCH_NACK);
+      VISION_SERIAL.write(CMD_BATCH_NACK);
     }
   }
 }
@@ -5339,9 +5382,9 @@ void triggerHardFault(const __FlashStringHelper *reason) {
   batchTotal            = 0;
   currentIdx            = 0;
   currentState      = STATE_HARD_FAULT;
-  Serial1.write(CMD_HARD_FAULT);
-  Serial.print(F("[HARD_FAULT] "));
-  Serial.println(reason);
+  VISION_SERIAL.write(CMD_HARD_FAULT);
+  DBG_PRINT(F("[HARD_FAULT] "));
+  DBG_PRINTLN(reason);
 }
 
 bool waitServicedDelayMs(unsigned long durationMs) {
@@ -5509,19 +5552,19 @@ void homeAxes() {
   stepperY.setAcceleration(ACCEL_STEPS);
 
   // Drain any stale bytes before declaring READY
-  while (Serial1.available() &gt; 0) {
-    Serial1.read();
+  while (VISION_SERIAL.available() &gt; 0) {
+    VISION_SERIAL.read();
   }
 
   isHomed         = true;
   lastHeartbeatMs = millis();
   currentState    = STATE_IDLE;
-  Serial1.write(CMD_STATUS_READY);
-  Serial.println(F("[READY] Homing complete. Gantry at (0, 0)."));
+  VISION_SERIAL.write(CMD_STATUS_READY);
+  DBG_PRINTLN(F("[READY] Homing complete. Gantry at (0, 0)."));
 }
 
-bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
-  // Called only during STATE_IDLE when steppers are stationary; drains 64B FIFO at max rate
+bool readVisionHostBytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
+  // Called only during IDLE/AWAIT_NEXT when steppers are stationary; drains 64B FIFO at max rate
   unsigned long start = millis();
   uint16_t idx = 0;
   while (idx &lt; len) {
@@ -5529,8 +5572,8 @@ bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
       triggerHardFault(F("E-Stop triggered during batch receive"));
       return false;
     }
-    if (Serial1.available() &gt; 0) {
-      dest[idx++] = (uint8_t)Serial1.read();
+    if (VISION_SERIAL.available() &gt; 0) {
+      dest[idx++] = (uint8_t)VISION_SERIAL.read();
     } else if (millis() - start &gt; timeoutMs) {
       return false;
     }
@@ -5539,8 +5582,8 @@ bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
 }
 
 void pollVisionHostPackets() {
-  while (Serial1.available() &gt; 0) {
-    uint8_t peekByte = (uint8_t)Serial1.read();
+  while (VISION_SERIAL.available() &gt; 0) {
+    uint8_t peekByte = (uint8_t)VISION_SERIAL.read();
 
     // 1. Explicit Host Readiness Query
     if (peekByte == CMD_QUERY_STATUS) {
@@ -5558,11 +5601,11 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_REARM_HOME) {
       if (currentState == STATE_FAILSAFE_HALT || currentState == STATE_HARD_FAULT) {
         if (isEstopActive()) {
-          Serial.println(F("[REARM_REJECTED] Release physical E-Stop before re-arming."));
-          Serial1.write(CMD_STATUS_FAULT);
+          DBG_PRINTLN(F("[REARM_REJECTED] Release physical E-Stop before re-arming."));
+          VISION_SERIAL.write(CMD_STATUS_FAULT);
           continue;
         }
-        Serial.println(F("[REARM] Explicit re-arm accepted; starting full re-home."));
+        DBG_PRINTLN(F("[REARM] Explicit re-arm accepted; starting full re-home."));
         homeAxes();
       } else {
         replyStatusQuery();
@@ -5574,7 +5617,7 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_PARK_FOR_SCAN) {
       if ((currentState != STATE_AWAIT_NEXT_TARGET &amp;&amp; currentState != STATE_IDLE) ||
           !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
       if (!isZSafeForXYMotion()) {
@@ -5592,7 +5635,7 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_FINISH_SESSION) {
       if ((currentState != STATE_AWAIT_NEXT_TARGET &amp;&amp; currentState != STATE_IDLE) ||
           !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
       if (!isZSafeForXYMotion()) {
@@ -5610,16 +5653,16 @@ void pollVisionHostPackets() {
     if (peekByte == PROTOCOL_SINGLE_MAGIC) {
       bool canAccept = (currentState == STATE_IDLE || currentState == STATE_AWAIT_NEXT_TARGET);
       if (!canAccept || !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
 
       CapTarget rxCap;
       uint8_t crcBuf[2];
-      if (!readSerial1Bytes((uint8_t*)&amp;rxCap, sizeof(CapTarget), 250) ||
-          !readSerial1Bytes(crcBuf, 2, 100)) {
+      if (!readVisionHostBytes((uint8_t*)&amp;rxCap, sizeof(CapTarget), 250) ||
+          !readVisionHostBytes(crcBuf, 2, 100)) {
         if (currentState == STATE_IDLE || currentState == STATE_AWAIT_NEXT_TARGET) {
-          Serial1.write(CMD_BATCH_NACK);
+          VISION_SERIAL.write(CMD_BATCH_NACK);
         }
         return;
       }
@@ -5627,7 +5670,7 @@ void pollVisionHostPackets() {
       uint16_t rxCrc   = (uint16_t)crcBuf[0] | ((uint16_t)crcBuf[1] &lt;&lt; 8);
       uint16_t calcCrc = computeCRC16((const uint8_t*)&amp;rxCap, sizeof(CapTarget));
       if (calcCrc != rxCrc || !isValidSingleTarget(rxCap)) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
@@ -5645,7 +5688,7 @@ void pollVisionHostPackets() {
       capPossessionVerified = false;
       commsFaultLatched     = false;
       lastHeartbeatMs       = millis();
-      Serial1.write(CMD_BATCH_ACK);
+      VISION_SERIAL.write(CMD_BATCH_ACK);
 
       moveBoardToMm(currentCap.boardX_mm, currentCap.boardY_mm);
       currentState = STATE_MOVING_TO_CAP;
@@ -5655,35 +5698,35 @@ void pollVisionHostPackets() {
     // 7. Legacy Multi-Cap Batch Header (ONLY accepted when homed, fault-free, and IDLE)
     if (peekByte == PROTOCOL_MAGIC_BYTE) {
       if (currentState != STATE_IDLE || !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
 
       BatchHeader hdr;
       hdr.magic = PROTOCOL_MAGIC_BYTE;
-      if (!readSerial1Bytes(((uint8_t*)&amp;hdr) + 1, sizeof(BatchHeader) - 1, 250)) {
-        if (currentState == STATE_IDLE) Serial1.write(CMD_BATCH_NACK);
+      if (!readVisionHostBytes(((uint8_t*)&amp;hdr) + 1, sizeof(BatchHeader) - 1, 250)) {
+        if (currentState == STATE_IDLE) VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
       if (hdr.totalCaps == 0 || hdr.totalCaps &gt; MAX_BATCH_CAPS) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
       uint16_t payloadBytes = (uint16_t)hdr.totalCaps * sizeof(CapTarget);
-      if (!readSerial1Bytes((uint8_t*)batchQueue, payloadBytes, 1500)) {
-        if (currentState == STATE_IDLE) Serial1.write(CMD_BATCH_NACK);
+      if (!readVisionHostBytes((uint8_t*)batchQueue, payloadBytes, 1500)) {
+        if (currentState == STATE_IDLE) VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
       uint16_t calcCrc = computeCRC16((const uint8_t*)batchQueue, payloadBytes);
       if (calcCrc != hdr.crc16) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
       for (uint8_t i = 0; i &lt; hdr.totalCaps; i++) {
         if (!isValidSingleTarget(batchQueue[i])) {
-          Serial1.write(CMD_BATCH_NACK);
+          VISION_SERIAL.write(CMD_BATCH_NACK);
           return;
         }
       }
@@ -5701,7 +5744,7 @@ void pollVisionHostPackets() {
       capPossessionVerified = false;
       commsFaultLatched     = false;
       lastHeartbeatMs       = millis();
-      Serial1.write(CMD_BATCH_ACK);
+      VISION_SERIAL.write(CMD_BATCH_ACK);
 
       // Start Step 01 on first target cap
       currentCap = batchQueue[0];
@@ -5758,7 +5801,7 @@ bool checkCommunicationLoss() {
 
 void executeSafeCommsLossPolicy() {
   commsFaultLatched = true;
-  Serial1.write(CMD_RECOVERY_HALT);
+  VISION_SERIAL.write(CMD_RECOVERY_HALT);
 
   // If a single scanned cap has already been dispatched and is currently in its
   // active pick-and-place cycle, finish ONLY that active commanded cycle,
@@ -5776,9 +5819,9 @@ void executeSafeCommsLossPolicy() {
   if (inActiveCapCycle) {
     batchTotal = 0; // Do not start any further queued caps after this one
 #if HAS_GRIP_SENSOR
-    Serial.println(F("[COMMS_LOSS] Finishing active verified pick-place cycle, then parking at (0,0) to halt."));
+    DBG_PRINTLN(F("[COMMS_LOSS] Finishing active verified pick-place cycle, then parking at (0,0) to halt."));
 #else
-    Serial.println(F("[COMMS_LOSS] Finishing active commanded pick-place cycle (cap possession unverified without HAS_GRIP_SENSOR), then parking at (0,0) to halt."));
+    DBG_PRINTLN(F("[COMMS_LOSS] Finishing active commanded pick-place cycle (cap possession unverified without HAS_GRIP_SENSOR), then parking at (0,0) to halt."));
 #endif
     return;
   }
@@ -5799,7 +5842,7 @@ void executeSafeCommsLossPolicy() {
   currentIdx            = 0;
   moveMachineToMm(0.0f, 0.0f);
   currentState          = STATE_FAILSAFE_PARKING;
-  Serial.println(F("[COMMS_LOSS] No active cycle; parking at (0,0) then latching fail-safe halt."));
+  DBG_PRINTLN(F("[COMMS_LOSS] No active cycle; parking at (0,0) then latching fail-safe halt."));
 }
 
 void executeMotionStateMachine() {
@@ -5847,7 +5890,7 @@ void executeMotionStateMachine() {
           pca.setPWM(SERVO_Z_CH, 0, PWM_Z_RAISED);
           stateTimerMs = millis();
           currentState = STATE_RETRACT_Z;
-          Serial.println(F("[GRIP_MISS] Cap-presence sensor not triggered; skipping bin drop."));
+          DBG_PRINTLN(F("[GRIP_MISS] Cap-presence sensor not triggered; skipping bin drop."));
         }
 #else
         hasInFlightCap        = true; // Commanded grip cycle active (physical cap possession UNVERIFIED)
@@ -5874,7 +5917,7 @@ void executeMotionStateMachine() {
           pca.setPWM(SERVO_GRIPPER_CH, 0, PWM_GRIP_OPEN);
           stateTimerMs = millis();
           currentState = STATE_RETRACT_Z;
-          Serial.println(F("[GRIP_SLIP] Cap-presence lost during Z lift; aborting bin transit."));
+          DBG_PRINTLN(F("[GRIP_SLIP] Cap-presence lost during Z lift; aborting bin transit."));
           return;
         }
 #endif
@@ -5903,7 +5946,7 @@ void executeMotionStateMachine() {
     case STATE_BIN_SETTLE:
       if (commsFaultLatched || (millis() - stateTimerMs &gt;= BIN_SETTLE_MS)) {
         if (!commsFaultLatched) {
-          Serial1.write(CMD_SCAN_WINDOW_OPEN);
+          VISION_SERIAL.write(CMD_SCAN_WINDOW_OPEN);
         }
         pca.setPWM(SERVO_Z_CH, 0, PWM_Z_LOWER_BIN);
         stateTimerMs = millis();
@@ -5939,11 +5982,11 @@ void executeMotionStateMachine() {
           return;
         }
 
-        Serial1.write(CMD_CAP_PROGRESS);
+        VISION_SERIAL.write(CMD_CAP_PROGRESS);
 
         if (commsFaultLatched) {
           // Active scanned cap deposit finished; park cleanly at (0,0) then latch halt
-          Serial1.write(CMD_RECOVERY_HALT);
+          VISION_SERIAL.write(CMD_RECOVERY_HALT);
           closedLoopMode = false;
           batchTotal     = 0;
           currentIdx     = 0;
@@ -5955,7 +5998,7 @@ void executeMotionStateMachine() {
         if (closedLoopMode) {
           batchTotal = 0;
           currentIdx = 0;
-          Serial1.write(CMD_AWAIT_NEXT);
+          VISION_SERIAL.write(CMD_AWAIT_NEXT);
           currentState = STATE_AWAIT_NEXT_TARGET;
           return;
         }
@@ -5976,7 +6019,7 @@ void executeMotionStateMachine() {
     // Clear-FOV verification park (gantry clears bridge off board, stays in active session)
     case STATE_PARKING_FOR_SCAN:
       if (isGantryAtTarget()) {
-        Serial1.write(CMD_AWAIT_NEXT);
+        VISION_SERIAL.write(CMD_AWAIT_NEXT);
         currentState = STATE_AWAIT_NEXT_TARGET;
       }
       break;
@@ -5986,7 +6029,7 @@ void executeMotionStateMachine() {
         closedLoopMode = false;
         batchTotal     = 0;
         currentIdx     = 0;
-        Serial1.write(CMD_BATCH_COMPLETE);
+        VISION_SERIAL.write(CMD_BATCH_COMPLETE);
         currentState = STATE_IDLE;
       }
       break;
@@ -6001,8 +6044,8 @@ void executeMotionStateMachine() {
         batchTotal            = 0;
         currentIdx            = 0;
         currentState   = STATE_FAILSAFE_HALT;
-        Serial1.write(CMD_RECOVERY_HALT);
-        Serial.println(F("[COMMS_LOSS] Parked at (0,0) &amp; halted. Explicit re-arm &amp; re-home required."));
+        VISION_SERIAL.write(CMD_RECOVERY_HALT);
+        DBG_PRINTLN(F("[COMMS_LOSS] Parked at (0,0) &amp; halted. Explicit re-arm &amp; re-home required."));
       }
       break;
   }
@@ -6029,22 +6072,26 @@ void setup() {
   pinMode(PIN_GRIP_SENSE, INPUT_PULLUP);
 #endif
 
-  Serial.begin(115200);   // USB Debug
-  Serial1.begin(115200);  // Vision Host UART (Bidirectional 5V &lt;-&gt; 3.3V Level Shifter)
+  VISION_SERIAL.begin(115200);
+#if !VISION_USE_USB_SERIAL
+  Serial.begin(115200);   // V1 USB Debug Monitor
+#elif ENABLE_AUX_SERIAL1_DEBUG
+  Serial1.begin(115200);  // Optional V2 AUX TTL Debug Monitor (Pins 18/19)
+#endif
 
-  Serial.println(F("=== CapSorter Mega Motion Controller (Pre-Validation) ==="));
-  Serial.print(F("Nominal Scale (steps/mm): X=")); Serial.print(STEPS_PER_MM_X);
-  Serial.print(F(" Y=")); Serial.println(STEPS_PER_MM_Y);
-  Serial.print(F("Tool Offset (mm): dX=")); Serial.print(TOOL_OFFSET_X_MM);
-  Serial.print(F(" dY=")); Serial.println(TOOL_OFFSET_Y_MM);
+  DBG_PRINTLN(F("=== CapSorter Mega Motion Controller (Pre-Validation) ==="));
+  DBG_PRINT(F("Nominal Scale (steps/mm): X=")); DBG_PRINT(STEPS_PER_MM_X);
+  DBG_PRINT(F(" Y=")); DBG_PRINTLN(STEPS_PER_MM_Y);
+  DBG_PRINT(F("Tool Offset (mm): dX=")); DBG_PRINT(TOOL_OFFSET_X_MM);
+  DBG_PRINT(F(" dY=")); DBG_PRINTLN(TOOL_OFFSET_Y_MM);
   if (TOOL_OFFSET_X_MM == 0.0f &amp;&amp; TOOL_OFFSET_Y_MM == 0.0f) {
-    Serial.println(F("[WARN] TOOL_OFFSET is (0,0) placeholder; measure physical alignment on bench."));
+    DBG_PRINTLN(F("[WARN] TOOL_OFFSET is (0,0) placeholder; measure physical alignment on bench."));
   }
 #if Z_LIMIT_IS_OVERTRAVEL
-  Serial.println(F("[INFO] Z_LIMIT_IS_OVERTRAVEL=1: Pin 24 verifies Z overtravel-circuit health only (not Z retracted position)."));
+  DBG_PRINTLN(F("[INFO] Z_LIMIT_IS_OVERTRAVEL=1: Pin 24 verifies Z overtravel-circuit health only (not Z retracted position)."));
 #endif
 #if !HAS_GRIP_SENSOR
-  Serial.println(F("[INFO] HAS_GRIP_SENSOR=0: Cap possession is commanded/unverified until a grip sensor is fitted."));
+  DBG_PRINTLN(F("[INFO] HAS_GRIP_SENSOR=0: Cap possession is commanded/unverified until a grip sensor is fitted."));
 #endif
 
   Wire.begin();
@@ -6242,7 +6289,7 @@ static inline uint16_t computeCRC16(const uint8_t* data, uint32_t length) {
             <span>5. Dedicated Servo vs. Pi Power Rail</span>
           </div>
           <p class="text-xs text-slate-300 leading-relaxed">
-            Never power MG90S servos from the same 5V buck converter feeding the Raspberry Pi Zero 2 W. Use separate regulated branches sharing a common star ground: <strong>Branch B (5V/5A Buck)</strong> for PCA9685 V+ and <strong>Branch C (5V/3A Buck)</strong> for Pi + Mega 5V pin. Verify your exact MG90S SKU voltage rating (original TowerPro MG90S is 4.8 V nominal).
+            Never power MG90S servos from the Pi Zero 2 W powerbank or Mega USB-B 5V rail. Use separate branches sharing a common star ground (&lt; 0.5 Ω): <strong>Branch B (5V/5A Buck + 1,000 µF)</strong> for PCA9685 V+ and <strong>Branch C (5V/2.4A–3A Powerbank)</strong> for Pi PWR IN → LCD + CSI + Mega USB-B logic (PCA9685 VCC &amp; TMC2208 VIO only). Verify your exact MG90S SKU voltage rating (original TowerPro MG90S is 4.8 V nominal).
           </p>
         </div>
 

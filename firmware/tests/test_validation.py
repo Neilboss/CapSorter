@@ -515,6 +515,13 @@ class TestV1AlgorithmsAndFirmwareInvariants(unittest.TestCase):
         self.assertIn("isValidSingleTarget", mega)
         self.assertIn("digitalWrite(PIN_SERVO_OE, HIGH);", mega)
         self.assertIn("#define HAS_GRIP_SENSOR        0", mega)
+        self.assertIn("#define VISION_USE_USB_SERIAL 1", mega)
+        self.assertIn("#define VISION_SERIAL Serial", mega)
+        self.assertIn("VISION_SERIAL.begin(115200);", mega)
+        self.assertIn("DBG_PRINTLN", mega)
+        # Ensure zero raw Serial.print* calls outside the DBG_PRINT preprocessor block
+        mega_body = "\n".join(mega.splitlines()[55:])
+        self.assertIsNone(re.search(r"\bSerial\.print", mega_body))
 
         esp = _read_text(os.path.join(REPO_ROOT, "firmware", "v1_esp32cam", "esp32cam_uart.ino"))
         self.assertIn("camera_config_t config = {};", esp)
@@ -809,26 +816,27 @@ class TestV2USBSerialAndLCDHUD(unittest.TestCase):
             "/dev/capsorter_mega",
         )
 
-        # 3. CH9102 / CP2102 by-id match wins over generic ttyUSB/ttyACM
-        by_id_ch9102 = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_54321-if00"
+        # 3. Genuine Arduino Mega ATmega16U2 and CH340G/CP2102 by-id match win over generic nodes
+        by_id_mega = "/dev/serial/by-id/usb-Arduino__www.arduino.cc__0042_7543931383735150-if00"
         self.assertEqual(
             pzv.resolve_serial_port(
                 "auto",
                 exists_fn=lambda _: False,
-                glob_fn=lambda pat: [by_id_ch9102] if "by-id" in pat else ["/dev/ttyUSB0"],
+                glob_fn=lambda pat: [by_id_mega] if "by-id" in pat else ["/dev/ttyACM0"],
             ),
-            by_id_ch9102,
+            by_id_mega,
+        )
+        by_id_ch340 = "/dev/serial/by-id/usb-1a86_USB_Serial_75230-if00"
+        self.assertEqual(
+            pzv.resolve_serial_port(
+                "auto",
+                exists_fn=lambda _: False,
+                glob_fn=lambda pat: [by_id_ch340] if "by-id" in pat else ["/dev/ttyUSB0"],
+            ),
+            by_id_ch340,
         )
 
-        # 4. Falls through to /dev/ttyUSB0, then /dev/ttyACM0, then /dev/serial0
-        self.assertEqual(
-            pzv.resolve_serial_port(
-                "auto",
-                exists_fn=lambda _: False,
-                glob_fn=lambda pat: ["/dev/ttyUSB0"] if "ttyUSB" in pat else [],
-            ),
-            "/dev/ttyUSB0",
-        )
+        # 4. Falls through to /dev/ttyACM0, then /dev/ttyUSB0, then /dev/serial0
         self.assertEqual(
             pzv.resolve_serial_port(
                 "auto",
@@ -838,15 +846,57 @@ class TestV2USBSerialAndLCDHUD(unittest.TestCase):
             "/dev/ttyACM0",
         )
         self.assertEqual(
+            pzv.resolve_serial_port(
+                "auto",
+                exists_fn=lambda _: False,
+                glob_fn=lambda pat: ["/dev/ttyUSB0"] if "ttyUSB" in pat else [],
+            ),
+            "/dev/ttyUSB0",
+        )
+        self.assertEqual(
             pzv.resolve_serial_port("auto", exists_fn=lambda _: False, glob_fn=lambda _: []),
             "/dev/serial0",
         )
 
-        # 5. Verify shipped udev rules cover both WCH CH9102 (1a86) and Silicon Labs CP2102 (10c4)
+        # 5. Verify shipped udev rules cover Genuine Mega (2341/2a03), CH340/WCH (1a86), FTDI (0403), CP2102 (10c4), & -hupcl
         udev = _read_text(os.path.join(V2_DIR, "99-capsorter-mega.rules"))
+        self.assertIn('idVendor}=="2341"', udev)
+        self.assertIn('idProduct}=="0042"', udev)
+        self.assertIn('idVendor}=="2a03"', udev)
         self.assertIn('idVendor}=="1a86"', udev)
+        self.assertIn('idProduct}=="7523"', udev)
         self.assertIn('idVendor}=="10c4"', udev)
+        self.assertIn('-hupcl', udev)
         self.assertIn('SYMLINK+="capsorter_mega"', udev)
+
+        # 6. Verify open_serial_no_dtr sets dtr=False & rts=False BEFORE calling open()
+        call_log = []
+
+        class MockPySerial:
+            def __init__(self):
+                self.port = None
+                self.baudrate = None
+                self.timeout = None
+                self.dtr = True
+                self.rts = True
+
+            def open(self):
+                call_log.append((self.port, self.baudrate, self.dtr, self.rts))
+
+        class FakeSerialModule:
+            Serial = MockPySerial
+
+        orig_serial = getattr(pzv, "serial", None)
+        orig_has = pzv.HAS_PYSERIAL
+        try:
+            pzv.serial = FakeSerialModule
+            pzv.HAS_PYSERIAL = True
+            opened = pzv.open_serial_no_dtr("/dev/capsorter_mega", baudrate=115200, timeout=0.5)
+            self.assertEqual(call_log, [("/dev/capsorter_mega", 115200, False, False)])
+            self.assertFalse(opened.dtr)
+            self.assertFalse(opened.rts)
+        finally:
+            pzv.serial, pzv.HAS_PYSERIAL = orig_serial, orig_has
 
     def test_usb_serial_disconnect_mid_cycle_returns_link_lost_cleanly(self):
         with tempfile.TemporaryDirectory() as td:

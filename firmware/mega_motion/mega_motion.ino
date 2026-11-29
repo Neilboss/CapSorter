@@ -3,7 +3,13 @@
 // Status: Pre-Validation Engineering Firmware (requires physical bench tests)
 // Hardware: ATmega2560 @ 16 MHz | 2x TMC2208 Steppers | PCA9685 Servos
 // Wiring:
-//   Serial1 (Pin 19 RX1, Pin 18 TX1) <-> 5V/3.3V Shifter <-> V1 Teensy or V2 Pi Zero 2W (via OTG + CH9102/CP2102)
+//   V2 (VISION_USE_USB_SERIAL = 1, default):
+//     Pi Zero 2 W Inner Micro-USB OTG -> USB-A-to-USB-B Cable -> Mega USB-B (Serial @ 115,200 8N1)
+//     ASCII debug logs are muted (or routed to Serial1 if ENABLE_AUX_SERIAL1_DEBUG=1)
+//     so printable bytes like '[' (0x5B) never collide with binary packet_protocol.h frames.
+//   V1 (VISION_USE_USB_SERIAL = 0):
+//     Teensy 4.1 Serial1 <-> 5V/3.3V Shifter <-> Mega Serial1 (Pin 19 RX1, Pin 18 TX1 @ 115,200)
+//     ASCII debug logs remain active on USB-B Serial Monitor.
 //   X Stepper (TMC2208): STEP = Pin 2, DIR = Pin 5, EN = Pin 8 (Active LOW)
 //   Y Stepper (TMC2208): STEP = Pin 3, DIR = Pin 6, EN = Pin 8 (Active LOW)
 //   Limit Switches (NC to GND, INPUT_PULLUP, polled in loop - Port A has no ISR):
@@ -19,6 +25,30 @@
 #include <Adafruit_PWMServoDriver.h>
 #include <AccelStepper.h>
 #include "../common/packet_protocol.h"
+
+// Vision Host Transport Selector:
+//   1 = CapSorter V2 (Pi Zero 2 W direct over Mega USB-B Serial; default)
+//   0 = CapSorter V1 (Teensy 4.1 over 3.3V/5V Shifter to Mega Serial1 Pins 18/19)
+#ifndef VISION_USE_USB_SERIAL
+  #define VISION_USE_USB_SERIAL 1
+#endif
+
+#if VISION_USE_USB_SERIAL
+  #define VISION_SERIAL Serial
+  // Set to 1 ONLY if attaching a spare USB-TTL debug monitor to Mega Pins 18/19
+  #define ENABLE_AUX_SERIAL1_DEBUG 0
+  #if ENABLE_AUX_SERIAL1_DEBUG
+    #define DBG_PRINT(...)   Serial1.print(__VA_ARGS__)
+    #define DBG_PRINTLN(...) Serial1.println(__VA_ARGS__)
+  #else
+    #define DBG_PRINT(...)   do {} while (0)
+    #define DBG_PRINTLN(...) do {} while (0)
+  #endif
+#else
+  #define VISION_SERIAL Serial1
+  #define DBG_PRINT(...)   Serial.print(__VA_ARGS__)
+  #define DBG_PRINTLN(...) Serial.println(__VA_ARGS__)
+#endif
 
 // Pin Definitions
 #define PIN_X_STEP          2
@@ -215,22 +245,22 @@ bool isGantryAtTarget() {
 
 void replyStatusQuery() {
   if (currentState == STATE_IDLE && isHomed && !commsFaultLatched && !isEstopActive()) {
-    Serial1.write(CMD_STATUS_READY);
+    VISION_SERIAL.write(CMD_STATUS_READY);
   } else if (currentState == STATE_FAILSAFE_HALT || currentState == STATE_HARD_FAULT) {
-    Serial1.write(CMD_STATUS_FAULT);
+    VISION_SERIAL.write(CMD_STATUS_FAULT);
   } else {
-    Serial1.write(CMD_STATUS_BUSY);
+    VISION_SERIAL.write(CMD_STATUS_BUSY);
   }
 }
 
 void serviceSerialDuringHoming() {
-  // Drain Serial1 non-blockingly while homing so host queries get BUSY and FIFO never stalls
-  while (Serial1.available() > 0) {
-    uint8_t b = (uint8_t)Serial1.read();
+  // Drain host port non-blockingly while homing so queries get BUSY and RX FIFO never stalls
+  while (VISION_SERIAL.available() > 0) {
+    uint8_t b = (uint8_t)VISION_SERIAL.read();
     if (b == CMD_QUERY_STATUS) {
-      Serial1.write(CMD_STATUS_BUSY);
+      VISION_SERIAL.write(CMD_STATUS_BUSY);
     } else if (b == PROTOCOL_MAGIC_BYTE || b == PROTOCOL_SINGLE_MAGIC) {
-      Serial1.write(CMD_BATCH_NACK);
+      VISION_SERIAL.write(CMD_BATCH_NACK);
     }
   }
 }
@@ -249,9 +279,9 @@ void triggerHardFault(const __FlashStringHelper *reason) {
   batchTotal            = 0;
   currentIdx            = 0;
   currentState      = STATE_HARD_FAULT;
-  Serial1.write(CMD_HARD_FAULT);
-  Serial.print(F("[HARD_FAULT] "));
-  Serial.println(reason);
+  VISION_SERIAL.write(CMD_HARD_FAULT);
+  DBG_PRINT(F("[HARD_FAULT] "));
+  DBG_PRINTLN(reason);
 }
 
 bool waitServicedDelayMs(unsigned long durationMs) {
@@ -419,19 +449,19 @@ void homeAxes() {
   stepperY.setAcceleration(ACCEL_STEPS);
 
   // Drain any stale bytes before declaring READY
-  while (Serial1.available() > 0) {
-    Serial1.read();
+  while (VISION_SERIAL.available() > 0) {
+    VISION_SERIAL.read();
   }
 
   isHomed         = true;
   lastHeartbeatMs = millis();
   currentState    = STATE_IDLE;
-  Serial1.write(CMD_STATUS_READY);
-  Serial.println(F("[READY] Homing complete. Gantry at (0, 0)."));
+  VISION_SERIAL.write(CMD_STATUS_READY);
+  DBG_PRINTLN(F("[READY] Homing complete. Gantry at (0, 0)."));
 }
 
-bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
-  // Called only during STATE_IDLE when steppers are stationary; drains 64B FIFO at max rate
+bool readVisionHostBytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
+  // Called only during IDLE/AWAIT_NEXT when steppers are stationary; drains 64B FIFO at max rate
   unsigned long start = millis();
   uint16_t idx = 0;
   while (idx < len) {
@@ -439,8 +469,8 @@ bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
       triggerHardFault(F("E-Stop triggered during batch receive"));
       return false;
     }
-    if (Serial1.available() > 0) {
-      dest[idx++] = (uint8_t)Serial1.read();
+    if (VISION_SERIAL.available() > 0) {
+      dest[idx++] = (uint8_t)VISION_SERIAL.read();
     } else if (millis() - start > timeoutMs) {
       return false;
     }
@@ -449,8 +479,8 @@ bool readSerial1Bytes(uint8_t *dest, uint16_t len, unsigned long timeoutMs) {
 }
 
 void pollVisionHostPackets() {
-  while (Serial1.available() > 0) {
-    uint8_t peekByte = (uint8_t)Serial1.read();
+  while (VISION_SERIAL.available() > 0) {
+    uint8_t peekByte = (uint8_t)VISION_SERIAL.read();
 
     // 1. Explicit Host Readiness Query
     if (peekByte == CMD_QUERY_STATUS) {
@@ -468,11 +498,11 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_REARM_HOME) {
       if (currentState == STATE_FAILSAFE_HALT || currentState == STATE_HARD_FAULT) {
         if (isEstopActive()) {
-          Serial.println(F("[REARM_REJECTED] Release physical E-Stop before re-arming."));
-          Serial1.write(CMD_STATUS_FAULT);
+          DBG_PRINTLN(F("[REARM_REJECTED] Release physical E-Stop before re-arming."));
+          VISION_SERIAL.write(CMD_STATUS_FAULT);
           continue;
         }
-        Serial.println(F("[REARM] Explicit re-arm accepted; starting full re-home."));
+        DBG_PRINTLN(F("[REARM] Explicit re-arm accepted; starting full re-home."));
         homeAxes();
       } else {
         replyStatusQuery();
@@ -484,7 +514,7 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_PARK_FOR_SCAN) {
       if ((currentState != STATE_AWAIT_NEXT_TARGET && currentState != STATE_IDLE) ||
           !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
       if (!isZSafeForXYMotion()) {
@@ -502,7 +532,7 @@ void pollVisionHostPackets() {
     if (peekByte == CMD_FINISH_SESSION) {
       if ((currentState != STATE_AWAIT_NEXT_TARGET && currentState != STATE_IDLE) ||
           !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
       if (!isZSafeForXYMotion()) {
@@ -520,16 +550,16 @@ void pollVisionHostPackets() {
     if (peekByte == PROTOCOL_SINGLE_MAGIC) {
       bool canAccept = (currentState == STATE_IDLE || currentState == STATE_AWAIT_NEXT_TARGET);
       if (!canAccept || !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
 
       CapTarget rxCap;
       uint8_t crcBuf[2];
-      if (!readSerial1Bytes((uint8_t*)&rxCap, sizeof(CapTarget), 250) ||
-          !readSerial1Bytes(crcBuf, 2, 100)) {
+      if (!readVisionHostBytes((uint8_t*)&rxCap, sizeof(CapTarget), 250) ||
+          !readVisionHostBytes(crcBuf, 2, 100)) {
         if (currentState == STATE_IDLE || currentState == STATE_AWAIT_NEXT_TARGET) {
-          Serial1.write(CMD_BATCH_NACK);
+          VISION_SERIAL.write(CMD_BATCH_NACK);
         }
         return;
       }
@@ -537,7 +567,7 @@ void pollVisionHostPackets() {
       uint16_t rxCrc   = (uint16_t)crcBuf[0] | ((uint16_t)crcBuf[1] << 8);
       uint16_t calcCrc = computeCRC16((const uint8_t*)&rxCap, sizeof(CapTarget));
       if (calcCrc != rxCrc || !isValidSingleTarget(rxCap)) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
@@ -555,7 +585,7 @@ void pollVisionHostPackets() {
       capPossessionVerified = false;
       commsFaultLatched     = false;
       lastHeartbeatMs       = millis();
-      Serial1.write(CMD_BATCH_ACK);
+      VISION_SERIAL.write(CMD_BATCH_ACK);
 
       moveBoardToMm(currentCap.boardX_mm, currentCap.boardY_mm);
       currentState = STATE_MOVING_TO_CAP;
@@ -565,35 +595,35 @@ void pollVisionHostPackets() {
     // 7. Legacy Multi-Cap Batch Header (ONLY accepted when homed, fault-free, and IDLE)
     if (peekByte == PROTOCOL_MAGIC_BYTE) {
       if (currentState != STATE_IDLE || !isHomed || commsFaultLatched || isEstopActive()) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         continue;
       }
 
       BatchHeader hdr;
       hdr.magic = PROTOCOL_MAGIC_BYTE;
-      if (!readSerial1Bytes(((uint8_t*)&hdr) + 1, sizeof(BatchHeader) - 1, 250)) {
-        if (currentState == STATE_IDLE) Serial1.write(CMD_BATCH_NACK);
+      if (!readVisionHostBytes(((uint8_t*)&hdr) + 1, sizeof(BatchHeader) - 1, 250)) {
+        if (currentState == STATE_IDLE) VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
       if (hdr.totalCaps == 0 || hdr.totalCaps > MAX_BATCH_CAPS) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
       uint16_t payloadBytes = (uint16_t)hdr.totalCaps * sizeof(CapTarget);
-      if (!readSerial1Bytes((uint8_t*)batchQueue, payloadBytes, 1500)) {
-        if (currentState == STATE_IDLE) Serial1.write(CMD_BATCH_NACK);
+      if (!readVisionHostBytes((uint8_t*)batchQueue, payloadBytes, 1500)) {
+        if (currentState == STATE_IDLE) VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
 
       uint16_t calcCrc = computeCRC16((const uint8_t*)batchQueue, payloadBytes);
       if (calcCrc != hdr.crc16) {
-        Serial1.write(CMD_BATCH_NACK);
+        VISION_SERIAL.write(CMD_BATCH_NACK);
         return;
       }
       for (uint8_t i = 0; i < hdr.totalCaps; i++) {
         if (!isValidSingleTarget(batchQueue[i])) {
-          Serial1.write(CMD_BATCH_NACK);
+          VISION_SERIAL.write(CMD_BATCH_NACK);
           return;
         }
       }
@@ -611,7 +641,7 @@ void pollVisionHostPackets() {
       capPossessionVerified = false;
       commsFaultLatched     = false;
       lastHeartbeatMs       = millis();
-      Serial1.write(CMD_BATCH_ACK);
+      VISION_SERIAL.write(CMD_BATCH_ACK);
 
       // Start Step 01 on first target cap
       currentCap = batchQueue[0];
@@ -668,7 +698,7 @@ bool checkCommunicationLoss() {
 
 void executeSafeCommsLossPolicy() {
   commsFaultLatched = true;
-  Serial1.write(CMD_RECOVERY_HALT);
+  VISION_SERIAL.write(CMD_RECOVERY_HALT);
 
   // If a single scanned cap has already been dispatched and is currently in its
   // active pick-and-place cycle, finish ONLY that active commanded cycle,
@@ -686,9 +716,9 @@ void executeSafeCommsLossPolicy() {
   if (inActiveCapCycle) {
     batchTotal = 0; // Do not start any further queued caps after this one
 #if HAS_GRIP_SENSOR
-    Serial.println(F("[COMMS_LOSS] Finishing active verified pick-place cycle, then parking at (0,0) to halt."));
+    DBG_PRINTLN(F("[COMMS_LOSS] Finishing active verified pick-place cycle, then parking at (0,0) to halt."));
 #else
-    Serial.println(F("[COMMS_LOSS] Finishing active commanded pick-place cycle (cap possession unverified without HAS_GRIP_SENSOR), then parking at (0,0) to halt."));
+    DBG_PRINTLN(F("[COMMS_LOSS] Finishing active commanded pick-place cycle (cap possession unverified without HAS_GRIP_SENSOR), then parking at (0,0) to halt."));
 #endif
     return;
   }
@@ -709,7 +739,7 @@ void executeSafeCommsLossPolicy() {
   currentIdx            = 0;
   moveMachineToMm(0.0f, 0.0f);
   currentState          = STATE_FAILSAFE_PARKING;
-  Serial.println(F("[COMMS_LOSS] No active cycle; parking at (0,0) then latching fail-safe halt."));
+  DBG_PRINTLN(F("[COMMS_LOSS] No active cycle; parking at (0,0) then latching fail-safe halt."));
 }
 
 void executeMotionStateMachine() {
@@ -757,7 +787,7 @@ void executeMotionStateMachine() {
           pca.setPWM(SERVO_Z_CH, 0, PWM_Z_RAISED);
           stateTimerMs = millis();
           currentState = STATE_RETRACT_Z;
-          Serial.println(F("[GRIP_MISS] Cap-presence sensor not triggered; skipping bin drop."));
+          DBG_PRINTLN(F("[GRIP_MISS] Cap-presence sensor not triggered; skipping bin drop."));
         }
 #else
         hasInFlightCap        = true; // Commanded grip cycle active (physical cap possession UNVERIFIED)
@@ -784,7 +814,7 @@ void executeMotionStateMachine() {
           pca.setPWM(SERVO_GRIPPER_CH, 0, PWM_GRIP_OPEN);
           stateTimerMs = millis();
           currentState = STATE_RETRACT_Z;
-          Serial.println(F("[GRIP_SLIP] Cap-presence lost during Z lift; aborting bin transit."));
+          DBG_PRINTLN(F("[GRIP_SLIP] Cap-presence lost during Z lift; aborting bin transit."));
           return;
         }
 #endif
@@ -813,7 +843,7 @@ void executeMotionStateMachine() {
     case STATE_BIN_SETTLE:
       if (commsFaultLatched || (millis() - stateTimerMs >= BIN_SETTLE_MS)) {
         if (!commsFaultLatched) {
-          Serial1.write(CMD_SCAN_WINDOW_OPEN);
+          VISION_SERIAL.write(CMD_SCAN_WINDOW_OPEN);
         }
         pca.setPWM(SERVO_Z_CH, 0, PWM_Z_LOWER_BIN);
         stateTimerMs = millis();
@@ -849,11 +879,11 @@ void executeMotionStateMachine() {
           return;
         }
 
-        Serial1.write(CMD_CAP_PROGRESS);
+        VISION_SERIAL.write(CMD_CAP_PROGRESS);
 
         if (commsFaultLatched) {
           // Active scanned cap deposit finished; park cleanly at (0,0) then latch halt
-          Serial1.write(CMD_RECOVERY_HALT);
+          VISION_SERIAL.write(CMD_RECOVERY_HALT);
           closedLoopMode = false;
           batchTotal     = 0;
           currentIdx     = 0;
@@ -865,7 +895,7 @@ void executeMotionStateMachine() {
         if (closedLoopMode) {
           batchTotal = 0;
           currentIdx = 0;
-          Serial1.write(CMD_AWAIT_NEXT);
+          VISION_SERIAL.write(CMD_AWAIT_NEXT);
           currentState = STATE_AWAIT_NEXT_TARGET;
           return;
         }
@@ -886,7 +916,7 @@ void executeMotionStateMachine() {
     // Clear-FOV verification park (gantry clears bridge off board, stays in active session)
     case STATE_PARKING_FOR_SCAN:
       if (isGantryAtTarget()) {
-        Serial1.write(CMD_AWAIT_NEXT);
+        VISION_SERIAL.write(CMD_AWAIT_NEXT);
         currentState = STATE_AWAIT_NEXT_TARGET;
       }
       break;
@@ -896,7 +926,7 @@ void executeMotionStateMachine() {
         closedLoopMode = false;
         batchTotal     = 0;
         currentIdx     = 0;
-        Serial1.write(CMD_BATCH_COMPLETE);
+        VISION_SERIAL.write(CMD_BATCH_COMPLETE);
         currentState = STATE_IDLE;
       }
       break;
@@ -911,8 +941,8 @@ void executeMotionStateMachine() {
         batchTotal            = 0;
         currentIdx            = 0;
         currentState   = STATE_FAILSAFE_HALT;
-        Serial1.write(CMD_RECOVERY_HALT);
-        Serial.println(F("[COMMS_LOSS] Parked at (0,0) & halted. Explicit re-arm & re-home required."));
+        VISION_SERIAL.write(CMD_RECOVERY_HALT);
+        DBG_PRINTLN(F("[COMMS_LOSS] Parked at (0,0) & halted. Explicit re-arm & re-home required."));
       }
       break;
   }
@@ -939,22 +969,26 @@ void setup() {
   pinMode(PIN_GRIP_SENSE, INPUT_PULLUP);
 #endif
 
-  Serial.begin(115200);   // USB Debug
-  Serial1.begin(115200);  // Vision Host UART (Bidirectional 5V <-> 3.3V Level Shifter)
+  VISION_SERIAL.begin(115200);
+#if !VISION_USE_USB_SERIAL
+  Serial.begin(115200);   // V1 USB Debug Monitor
+#elif ENABLE_AUX_SERIAL1_DEBUG
+  Serial1.begin(115200);  // Optional V2 AUX TTL Debug Monitor (Pins 18/19)
+#endif
 
-  Serial.println(F("=== CapSorter Mega Motion Controller (Pre-Validation) ==="));
-  Serial.print(F("Nominal Scale (steps/mm): X=")); Serial.print(STEPS_PER_MM_X);
-  Serial.print(F(" Y=")); Serial.println(STEPS_PER_MM_Y);
-  Serial.print(F("Tool Offset (mm): dX=")); Serial.print(TOOL_OFFSET_X_MM);
-  Serial.print(F(" dY=")); Serial.println(TOOL_OFFSET_Y_MM);
+  DBG_PRINTLN(F("=== CapSorter Mega Motion Controller (Pre-Validation) ==="));
+  DBG_PRINT(F("Nominal Scale (steps/mm): X=")); DBG_PRINT(STEPS_PER_MM_X);
+  DBG_PRINT(F(" Y=")); DBG_PRINTLN(STEPS_PER_MM_Y);
+  DBG_PRINT(F("Tool Offset (mm): dX=")); DBG_PRINT(TOOL_OFFSET_X_MM);
+  DBG_PRINT(F(" dY=")); DBG_PRINTLN(TOOL_OFFSET_Y_MM);
   if (TOOL_OFFSET_X_MM == 0.0f && TOOL_OFFSET_Y_MM == 0.0f) {
-    Serial.println(F("[WARN] TOOL_OFFSET is (0,0) placeholder; measure physical alignment on bench."));
+    DBG_PRINTLN(F("[WARN] TOOL_OFFSET is (0,0) placeholder; measure physical alignment on bench."));
   }
 #if Z_LIMIT_IS_OVERTRAVEL
-  Serial.println(F("[INFO] Z_LIMIT_IS_OVERTRAVEL=1: Pin 24 verifies Z overtravel-circuit health only (not Z retracted position)."));
+  DBG_PRINTLN(F("[INFO] Z_LIMIT_IS_OVERTRAVEL=1: Pin 24 verifies Z overtravel-circuit health only (not Z retracted position)."));
 #endif
 #if !HAS_GRIP_SENSOR
-  Serial.println(F("[INFO] HAS_GRIP_SENSOR=0: Cap possession is commanded/unverified until a grip sensor is fitted."));
+  DBG_PRINTLN(F("[INFO] HAS_GRIP_SENSOR=0: Cap possession is commanded/unverified until a grip sensor is fitted."));
 #endif
 
   Wire.begin();

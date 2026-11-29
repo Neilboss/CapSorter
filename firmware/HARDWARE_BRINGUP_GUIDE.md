@@ -8,7 +8,7 @@
 
 | Stage | Subsystem Tested | Device | Code File to Upload / Run | Motor Power (12V)? | Pass Gate Before Next Stage |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| **0** | Power rails, E-Stop cut, Level Shifter, TMC2208 `V_ref` | Bench / Multimeter | *(None — MCUs disconnected)* | Yes (tuned) | All voltages exact, E-stop cuts 12V to `0.0 V`, `V_ref` set |
+| **0** | Power rails, E-Stop cut, Star `GND`, Branch B Buck (V2 Powerbank / V1 Shifter), TMC2208 `V_ref` | Bench / Multimeter | *(None — MCUs disconnected)* | Yes (tuned) | All voltages exact, E-stop cuts 12V to `0.0 V`, Star GND `< 0.5 Ω`, `V_ref` set |
 | **1** | X/Y/Z NC Limit Switches & E-Stop Pole 2 | Arduino Mega 2560 | `bringup/mega_01_switches_estop/mega_01_switches_estop.ino` | **OFF** | All 4 read `LOW` at rest and flip `HIGH` when pressed |
 | **2** | Z-Axis & Gripper Servos (PCA9685) | Arduino Mega 2560 | `bringup/mega_02_servo_calibration/mega_02_servo_calibration.ino` | 5V Servo rail | Smooth raised/pick/bin/open/close ticks recorded |
 | **3** | Stepper Direction, Homing, `STEPS_PER_MM`, `TOOL_OFFSET`, Bins | Arduino Mega 2560 | `bringup/mega_03_stepper_homing_test/mega_03_stepper_homing_test.ino` | **ON** | Homes cleanly, ruler error `< 1 mm`, offsets & bins recorded |
@@ -20,40 +20,37 @@
 
 > **Golden Safety Rules:**
 > 1. Keep one hand on the **physical latching E-Stop mushroom** during every Stage 2, 3, 7, and 8 test.
-> 2. **NEVER** connect the CH9102 / CP2102 USB-TTL converter's `+5V` pin to the Arduino Mega `5V` rail.
-> 3. **NEVER** power the Arduino Mega from the `5V` rail and USB PC cable simultaneously unless you have a diode/power-cut USB data cable (unplug 12V SMPS when flashing Mega over USB!).
-> 4. Always unplug 12V power before connecting or disconnecting TMC2208 stepper motor wires.
+> 2. **V2 Powerbank + Direct USB-B Rule:** Because the Arduino Mega receives `5V` logic power over its USB-B cable from the Pi's powerbank (`Powerbank → Pi PWR IN → OTG → USB-A/B → Mega USB-B`), **NEVER** wire any external `5V` or `VIN` buck/SMPS output to the Mega `5V` pin, `VIN` pin, or barrel jack at the same time (or backfeed will occur). Only `PCA9685 VCC`, `TMC2208 VIO`, and NC switch pullups take `5V` logic from Mega; `PCA9685 V+` stays strictly on the separate **Branch B `5V/5A` Buck**.
+> 3. **Power-On Order & Unplug Before Flashing:** Always connect the Mega USB-B cable to the Pi OTG adapter **before** switching on the powerbank (avoids inrush brownouts), switch **Powerbank ON before `12V` SMPS ON**, keep the powerbank's second USB port empty (no QC/PD reset glitches), and **unplug Mega USB-B from the Pi OTG adapter (+ `12V` SMPS OFF) whenever flashing sketches from a laptop**.
+> 4. **V1 Level Shifter Rule:** If building V1 (`Teensy 4.1`), keep the Teensy ↔ Mega `Serial1` links routed through the `3.3V ↔ 5V` bidirectional level shifter.
+> 5. Always unplug `12V` power before connecting or disconnecting TMC2208 stepper motor wires.
 
 ---
 
-## Stage 0 — Power Rails, E-Stop, Level Shifter & TMC2208 `V_ref`
+## Stage 0 — Power Rails, E-Stop, Star Ground, Branch B Buck & TMC2208 `V_ref`
 
 **Goal:** Prove every power rail and logic voltage is safe with a multimeter **before** plugging in your Arduino Mega or Raspberry Pi Zero 2 W.
 
 ### Step 0.1 — Verify 12V SMPS & Hardwired E-Stop (Pole 1)
 1. Disconnect the Arduino Mega, Raspberry Pi, PCA9685, and TMC2208 drivers.
-2. Measure the 12V SMPS output: should read **`12.0 V ± 0.3 V`**.
+2. Measure the 12V SMPS output: should read **`12.0 V ± 0.3 V`** (also power any 12V diffused LED light plate from the 12V SMPS side, never the Pi powerbank).
 3. Press the latching **E-Stop mushroom**:
    - **Branch A** (TMC2208 `VMOT` feed) must drop to **`0.0 V`**.
-   - **Branch B** (5V servo buck input) must drop to **`0.0 V`**.
-   - **Branch C** (5V logic buck for Pi + Mega) stays energized so the LCD/Mega can report `HARD_FAULT` cleanly.
+   - **Branch B** (5V/5A servo buck input) must drop to **`0.0 V`**.
+   - **Branch C (V2 Logic)** stays on the separate **`5V / 2.4A–3A` USB Powerbank** (`Pi PWR IN → LCD + IMX219 + Mega USB-B`), so the Pi/Mega stay powered during E-stop to preserve fault telemetry and prevent microSD corruption.
 4. Twist-release the E-Stop mushroom and confirm Branches A & B return to `12.0 V`.
 
-### Step 0.2 — Adjust Both Buck Converters (Before Attaching Loads)
-1. **Branch B (Servo Buck → PCA9685 `V+`):** Adjust potentiometer to **`4.8 V – 5.0 V`** (check your exact MG90S SKU datasheet — original TowerPro MG90S is rated for `4.8 V` nominal).
-2. **Branch C (Logic Buck → Pi `PWR IN` Micro-USB & Mega `5V` pin):** Adjust potentiometer to **`5.10 V`** (provides headroom under Pi + 3.5" SPI LCD load; feed Mega's **`5V`** pin, **NOT `VIN`**).
-3. Verify continuity (`< 0.5 Ω`) between SMPS `GND`, Branch A `GND`, Branch B `GND`, and Branch C `GND` at the common **star ground** bus (shared reference ground; these rails are NOT galvanically isolated).
+### Step 0.2 — Tune Branch B Servo Buck & Verify V2 Powerbank + Star Ground
+1. **Branch B (Servo Buck → `PCA9685 V+`):** Adjust potentiometer to **`4.8 V – 5.0 V`** before attaching `PCA9685 V+` or servos (check your exact MG90S SKU datasheet — original TowerPro MG90S is rated for `4.8 V` nominal). Fit a `1,000 µF` bulk capacitor across `PCA9685 V+` and `GND`.
+2. **Branch C (V2 Logic — `5V / 2.4A–3A` Powerbank → Pi `PWR IN`):**
+   - Use a short, thick (`≤ 0.5 m`, **`20 AWG`**) Micro-USB cable from a dedicated **single-port-active** powerbank output into Pi **`PWR IN`** (header Pins 2/4/6 are covered by the 3.5" SPI LCD).
+   - Connect `Pi Inner USB DATA (OTG) → Official Micro-USB OTG Adapter → Shielded USB-A-to-USB-B Cable (≤ 0.5–1.0 m) → Mega USB-B`. Leave Mega `5V`/`VIN` unconnected from any SMPS/Buck!
+3. **Mandatory Common Star Ground (`< 0.5 Ω`):** Tie **`12V` SMPS `-V`**, **Branch B Buck `-V`**, **TMC2208 logic `GND`**, **`PCA9685 GND`**, and **Arduino Mega `GND`** together at one central Star Ground node and verify `< 0.5 Ω` continuity across every return (shared reference ground; these rails are NOT galvanically isolated).
 
-### Step 0.3 — Verify the 3.3V ↔ 5V Bidirectional Level Shifter
-1. Wire the level shifter (with Pi and Mega disconnected or unpowered):
-   - `LV` ← CH9102 / CP2102 **`3V3`** pin
-   - `HV` ← Branch C **`5.0 V`** rail
-   - `GND` ← common star ground (both sides)
-   - CH9102 / CP2102 **`+5V` pin → LEAVE DISCONNECTED!**
-2. Measure `LV` (`3.3 V ± 0.1 V`) and `HV` (`5.0 V ± 0.2 V`).
-3. Verify UART crossover wiring:
-   - USB-TTL `TXD` → Shifter `LV1` → Shifter `HV1` → Mega **`Pin 19 (RX1)`**
-   - USB-TTL `RXD` ← Shifter `LV2` ← Shifter `HV2` ← Mega **`Pin 18 (TX1)`**
+### Step 0.3 — V1 Only: Verify 3.3V ↔ 5V Bidirectional Level Shifter *(Skip for V2 Direct USB-B)*
+*(Skip this step if building **V2**, where Pi Zero 2 W connects directly to Mega's onboard USB Type-B port. Complete this step ONLY if building **V1** with a `3.3V` Teensy 4.1):*
+1. Wire Teensy `3.3V` → Shifter `LV`, V1 Branch C `5.0 V` → Shifter `HV`, shared `GND`, Teensy `Pin 1 (TX1)` → `LV1/HV1` → Mega `Pin 19 (RX1)`, and Mega `Pin 18 (TX1)` → `HV2/LV2` → Teensy `Pin 0 (RX1)`.
+2. Verify `LV = 3.3 V ± 0.1 V` and `HV = 5.0 V ± 0.2 V` before energizing MCUs.
 
 ### Step 0.4 — Tune TMC2208 Stepper Driver `V_ref`
 1. Visually inspect the small sense resistors marked `R110`, `R100`, or `R150` on your TMC2208 carrier board to confirm `R_sense` (most StepStick TMC2208 boards use `R110 = 0.11 Ω`).
@@ -173,7 +170,7 @@ const float BIN_Y_MM[5] = { 0.0f, ____f, ____f, ____f, ____f }; // Bins 1..4 (ma
 
 **Goal:** Prepare Raspberry Pi OS Lite (64-bit Bookworm), verify camera focus & top-center framing, and draw live colored **squares around detected caps** to confirm lighting and HSV thresholds — with **zero motor movement**.
 
-### Step 4.1 — Pi Zero 2 W OS, Packages, LCD Overlay & Persistent USB-TTL Rule
+### Step 4.1 — Pi Zero 2 W OS, Packages, LCD Overlay & Persistent USB-B Rule
 Run these commands over SSH on your Raspberry Pi Zero 2 W (**keep Raspberry Pi OS Lite — do NOT install Desktop/Chromium on 512 MB RAM**):
 
 ```bash
@@ -184,7 +181,8 @@ sudo apt install -y python3-opencv python3-numpy python3-serial python3-picamera
 # 2. Allow your user to open serial ports without sudo
 sudo usermod -aG dialout,video,input $USER
 
-# 3. Install the persistent udev rule so CH9102 / CP2102 always binds to /dev/capsorter_mega
+# 3. Install the persistent udev rule so Genuine Mega (2341/2a03) or CH340G (1a86:7523)
+#    always binds to /dev/capsorter_mega with HUPCL disabled (-hupcl)
 sudo cp ~/CapSorter/firmware/v2_pizero2w/99-capsorter-mega.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules
 sudo udevadm trigger
@@ -196,7 +194,7 @@ sudo udevadm trigger
 sudo reboot
 ```
 
-After reboot, verify power health (must report **`throttled=0x0`** with LCD + camera + USB-TTL plugged in):
+After reboot (**plug Mega USB-B into Pi OTG before turning on the powerbank**), verify power health (`throttled=0x0` required) and check that Mega `5V` measures `≥ 4.75 V`:
 ```bash
 vcgencmd get_throttled
 ls -l /dev/capsorter_mega /dev/fb0
@@ -301,33 +299,33 @@ python3 pi_03_verify_mm_coordinates.py \
 
 ---
 
-## Stage 7 — Final Mega Upload, UART Handshake & 3.5" SPI Touch LCD Test
+## Stage 7 — Final Mega Upload, Direct USB-B Handshake & 3.5" SPI Touch LCD Test
 
-**Goal:** Upload final motion firmware to the Mega, verify the Pi ↔ Level Shifter ↔ Mega binary protocol, test one controlled single-cap pick, test the UART-cut finish-and-park policy, and verify the 3.5" SPI LCD touchscreen.
+**Goal:** Upload final motion firmware to the Mega (`VISION_USE_USB_SERIAL 1` for V2 USB-B), verify the direct Pi OTG ↔ Mega USB-B binary protocol, test one controlled single-cap pick, test the comms-cut finish-and-park policy, and verify the 3.5" SPI LCD touchscreen.
 
 ### Step 7A — Update & Upload Final `mega_motion.ino`
-1. Open [`firmware/mega_motion/mega_motion.ino`](mega_motion/mega_motion.ino) and enter your measured constants from Stages 2 & 3:
+1. Open [`firmware/mega_motion/mega_motion.ino`](mega_motion/mega_motion.ino), keep `#define VISION_USE_USB_SERIAL 1` for **V2** *(change to `0` ONLY if building V1 Teensy on `Serial1`)*, and enter your measured constants from Stages 2 & 3:
    - `PWM_Z_RAISED`, `PWM_Z_LOWER_PICK`, `PWM_Z_LOWER_BIN`, `PWM_GRIP_OPEN`, `PWM_GRIP_CLOSE`
    - `STEPS_PER_MM_X`, `STEPS_PER_MM_Y`
    - `TOOL_OFFSET_X_MM`, `TOOL_OFFSET_Y_MM`
    - `BIN_X_MM[5]`, `BIN_Y_MM[5]`
 2. Confirm [`firmware/common/packet_protocol.h`](common/packet_protocol.h) is alongside `mega_motion/` (if opening inside Arduino IDE, copy `packet_protocol.h` into the `mega_motion/` sketch folder and change `#include "../common/packet_protocol.h"` to `#include "packet_protocol.h"`).
-3. **Turn 12V SMPS OFF**, connect Mega USB, compile & upload with pinned baseline (`arduino:avr` `1.8.6`, `AccelStepper` `1.64`, `Adafruit PWM Servo Driver` `3.0.2`).
-4. Unplug USB, turn 12V SMPS ON (hand on E-Stop!) — Mega automatically homes to machine `(0, 0)` and waits silently in `STATE_IDLE`.
+3. **Turn 12V SMPS OFF** and **unplug Mega USB-B from the Pi OTG adapter**, then plug Mega USB-B into your laptop, compile & upload with pinned baseline (`arduino:avr` `1.8.6`, `AccelStepper` `1.64`, `Adafruit PWM Servo Driver` `3.0.2`). *(Note: With `VISION_USE_USB_SERIAL 1`, laptop Serial Monitor output on USB-B is intentionally muted so ASCII logs never corrupt V2 binary frames.)*
+4. Unplug from laptop, fit an optional **removable `10 µF` capacitor across Mega `RESET`–`GND`** *(prevents USB DTR pulses from auto-resetting Mega past `FAILSAFE_HALT` during autonomous runs — remove only before future laptop uploads)*, connect Mega USB-B → USB-A OTG adapter → Pi DATA port, turn **Powerbank ON**, verify Pi/LCD boot with Mega holding `PIN_STEPPER_EN=HIGH`, then turn **12V SMPS ON** (hand on E-Stop!) — Mega homes to machine `(0, 0)` and waits silently in `STATE_IDLE`.
 
-### Step 7B — Verify Pi ↔ Mega Binary UART Link (`pi_04_uart_link_test.py`)
+### Step 7B — Verify Pi ↔ Mega Direct USB-B Link (`pi_04_uart_link_test.py`)
 Run these 4 tests in order on the Pi Zero 2 W:
 
 ```bash
 cd ~/CapSorter/firmware/bringup
 
-# 1. Ping Mega readiness (must reply CMD_STATUS_READY 0xB1)
+# 1. Ping Mega readiness (waits ~2.2 s for cold USB bootloader if needed; expects CMD_STATUS_READY 0xB1)
 python3 pi_04_uart_link_test.py --mode ping
 
 # 2. Place 1 RED cap at ruler spot (150, 150) mm and run ONE closed-loop pick-and-place!
 python3 pi_04_uart_link_test.py --mode single-pick --x 150 --y 150 --color 1
 
-# 3. Place 1 RED cap at (150, 150) mm and test UART CUT safety policy:
+# 3. Place 1 RED cap at (150, 150) mm and test comms-cut safety policy:
 #    Pi stops heartbeats after 1.0 s -> watch Mega finish depositing ONLY this cap
 #    into Bin 1, then park cleanly at (0, 0), disable steppers, and latch FAILSAFE_HALT!
 python3 pi_04_uart_link_test.py --mode uart-cut-test --x 150 --y 150 --color 1
@@ -370,7 +368,7 @@ Run all 5 live tests before treating the machine as bench-validated:
   - Tape one cap lightly to the board → confirm Pi retries 3 times, logs a quarantine warning, skips the stuck cap, sorts any remaining caps, and parks cleanly (zero infinite loop!).
 - [ ] **Test 5 — Safety & Fault Recovery:**
   - Tap **`PAUSE SORT`** on the 3.5" LCD mid-session → confirm Mega finishes the current cap, parks at `(0, 0)` without faulting, and resumes cleanly when you tap **`RESUME`**.
-  - Unplug the USB-TTL cable mid-cap → confirm Mega finishes depositing ONLY that active cap, parks at `(0, 0)`, disables steppers, and latches `FAILSAFE_HALT`; plug cable back in and tap **`RE-ARM & HOME`** on the LCD to verify clean recovery.
+  - Unplug the USB-A/USB-B cable mid-cap → confirm Mega finishes depositing ONLY that active cap, parks at `(0, 0)`, disables steppers, and latches `FAILSAFE_HALT`; plug the cable back in (note: with the `10 µF` `RESET–GND` anti-DTR cap fitted, Mega stays safely in `FAILSAFE_HALT` without auto-homing!) and tap **`RE-ARM & HOME`** on the LCD to verify clean recovery.
   - Press the physical **E-Stop mushroom** mid-move → confirm 12V cuts immediately, Mega latches `HARD_FAULT`, releasing E-Stop alone causes **zero** motion, and tapping **`RE-ARM & HOME`** re-homes cleanly.
 
 ---
@@ -390,13 +388,13 @@ If building the **V1** architecture instead of V2:
 | Symptom | Likely Cause | Exact Fix |
 | :--- | :--- | :--- |
 | `Stage 1`: A switch reads `HIGH` at rest | Wired to NO instead of NC terminal, or loose wire | Move wire to the switch's `COM` + `NC` tabs; check GND continuity |
-| `Stage 2`: Servo jitters or Mega resets | Servo `V+` sharing Logic Buck or weak power rail | Move PCA9685 `V+` strictly to separate Branch B 5V/5A buck; check shared GND |
+| `Stage 2`: Servo jitters or Mega resets | Servo `V+` sharing Pi/Mega USB `5V` or weak rail | Move PCA9685 `V+` strictly to separate Branch B `5V/5A` buck; check Star GND `< 0.5 Ω` |
 | `Stage 3`: Axis moves away from home on `-10` | Stepper coil polarity inverted | Power OFF 12V and flip the 4-pin stepper plug 180° (or swap one coil pair) |
 | `Stage 3`: Homing faults with `"wire broken"` | Switch stuck open or wired NO | Re-verify Stage 1; ensure all 3 NC switches read `LOW` when untouched |
 | `Stage 4`: Caps not boxed / wrong color | Lighting hue shift or specular glare | Center cap on yellow crosshair in `pi_01`, read HSV, tune `HSV_RANGES`, diffuse LED |
 | `Stage 5`: Calibration fails `"RMS > 1.0 px"` | Motion blur or flat/identical checkerboard angles | Re-shoot 12 sharp photos with varied tilts across center + all 4 corners |
 | `Stage 6`: Corners off by 3–6 mm radially | Parallax height unset or inaccurate | Re-run Stage 5B with tape-measured `--camera-height-mm` and `--cap-height-mm 13` |
-| `Stage 7`: `pi_04 --mode ping` times out | TX/RX not crossed, missing GND, or missing `LV`/`HV` | Check `TX→RX` crossover through shifter, `LV=3.3V`, `HV=5.0V`, shared GND, `mega_motion.ino` flashed |
-| `Stage 7`: `/dev/capsorter_mega` missing | Udev rule not reloaded or user not in `dialout` | Run `sudo udevadm control --reload-rules && sudo udevadm trigger`; check `lsusb` (`1a86` or `10c4`) |
+| `Stage 7`: `pi_04 --mode ping` times out | USB-B wrong OTG port, old `VISION_USE_USB_SERIAL`, or missing Star GND | Confirm OTG is in Pi inner `USB` port, `VISION_USE_USB_SERIAL=1` flashed to Mega, Star GND `< 0.5 Ω`, or test `--boot-wait-s 2.5` |
+| `Stage 7`: `/dev/capsorter_mega` missing | Udev rule not reloaded or user not in `dialout` | Run `sudo udevadm control --reload-rules && sudo udevadm trigger`; check `lsusb` (`2341`/`2a03` Mega or `1a86:7523` CH340) |
 | `Stage 7`: LCD touch taps miss buttons | Panel XPT2046 axis swap/inversion for `rotate=90` | Test flags `--touch-swap-xy`, `--touch-invert-x`, `--touch-invert-y` in `pi_05_lcd_touch_test.py` |
-| `Stage 8`: Pi reboots or `get_throttled != 0x0` | Voltage drop on Pi `PWR IN` cable | Use short ≥20 AWG wire from Branch C buck tuned to `5.10 V` |
+| `Stage 8`: Pi reboots or `get_throttled != 0x0` | Voltage drop on powerbank cable or hot-plug inrush | Use short `≤ 0.5 m` `20 AWG` cable from `5V/2.4A–3A` single-port powerbank, plug USB-B before power-on, keep second port empty |

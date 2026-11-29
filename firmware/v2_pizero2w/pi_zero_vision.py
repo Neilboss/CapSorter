@@ -5,8 +5,7 @@
 # Hardware: Quad-Core Cortex-A53 @ 1 GHz | 512 MB RAM | 16 GB microSD
 # Display:  3.5" SPI Touch LCD V3.0 (480x320, GPIO Pins 1-26 -> /dev/fb0 HUD)
 # Camera:   8MP Sony IMX219 160-deg CSI Camera (top-center, looking straight down)
-# Link:     Micro-USB OTG -> CH9102/CP2102 USB-TTL (/dev/capsorter_mega @ 115200)
-#           <-> 3.3V/5V Bidirectional Shifter <-> Arduino Mega Serial1 (Pins 18/19)
+# Link:     Micro-USB OTG -> USB-A-to-USB-B Cable -> Arduino Mega USB-B Serial (/dev/capsorter_mega @ 115200)
 # =========================================================================
 import argparse
 import glob
@@ -24,6 +23,7 @@ try:
     HAS_PYSERIAL = True
     SERIAL_EXCEPTIONS = (serial.SerialException, OSError)
 except ImportError:
+    serial = None
     HAS_PYSERIAL = False
     SERIAL_EXCEPTIONS = (OSError,)
 
@@ -191,17 +191,49 @@ class _GuardedHeartbeatSupervisor:
             self._thread = None
 
 
+def open_serial_no_dtr(port: str, baudrate: int = 115200, timeout: float = 0.5):
+    """
+    Opens the Arduino Mega USB-B serial interface while clearing DTR/RTS prior
+    to open() when supported by pyserial, avoiding spurious ATmega2560 resets.
+    Falls back cleanly for minimal Serial mocks in unit tests.
+    """
+    if not HAS_PYSERIAL or serial is None:
+        raise RuntimeError("pyserial is not installed")
+    try:
+        ser = serial.Serial()
+    except TypeError:
+        ser = None
+    if ser is not None and hasattr(ser, "open"):
+        ser.port = port
+        ser.baudrate = baudrate
+        ser.timeout = timeout
+        if hasattr(ser, "dtr"):
+            ser.dtr = False
+        if hasattr(ser, "rts"):
+            ser.rts = False
+        ser.open()
+        return ser
+    ser = serial.Serial(port, baudrate=baudrate, timeout=timeout)
+    try:
+        if hasattr(ser, "dtr"):
+            ser.dtr = False
+        if hasattr(ser, "rts"):
+            ser.rts = False
+    except Exception:
+        pass
+    return ser
+
+
 def resolve_serial_port(
     port_spec: str = DEFAULT_SERIAL_PORT,
     exists_fn=os.path.exists,
     glob_fn=glob.glob,
 ) -> str:
     """
-    Resolves the Arduino Mega serial interface path.
+    Resolves the Arduino Mega USB-B serial interface path.
     In 'auto' mode, prefers the persistent udev symlink (/dev/capsorter_mega)
-    for Micro-USB OTG CH9102/CP2102 converters, then USB-serial devices
-    (/dev/serial/by-id/*, /dev/ttyUSB*, /dev/ttyACM*), falling back to
-    legacy /dev/serial0 if no USB-TTL adapter is present.
+    for Arduino Mega 2560 USB-B (ATmega16U2 / CH340G), then /dev/serial/by-id/*,
+    /dev/ttyACM*, /dev/ttyUSB*, falling back to /dev/serial0 if none are present.
     """
     if port_spec and port_spec != "auto":
         return str(port_spec)
@@ -210,7 +242,11 @@ def resolve_serial_port(
         return "/dev/capsorter_mega"
 
     by_id = sorted(glob_fn("/dev/serial/by-id/*"))
-    preferred_tokens = ("ch9102", "ch343", "ch340", "cp210", "1a86", "10c4", "silicon_labs", "wch")
+    preferred_tokens = (
+        "arduino", "2341", "2a03", "mega",
+        "ch340", "ch9102", "ch343", "cp210",
+        "1a86", "10c4", "0403", "ftdi", "silicon_labs", "wch",
+    )
     for path in by_id:
         low = os.path.basename(path).lower()
         if any(tok in low for tok in preferred_tokens):
@@ -218,7 +254,7 @@ def resolve_serial_port(
     if by_id:
         return by_id[0]
 
-    for pattern in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+    for pattern in ("/dev/ttyACM*", "/dev/ttyUSB*"):
         matches = sorted(glob_fn(pattern))
         if matches:
             return matches[0]
@@ -880,15 +916,15 @@ class PiZeroVisionController:
 
     def reconnect_serial(self) -> bool:
         """
-        (Re-)opens the USB-to-TTL serial bridge (Micro-USB OTG -> CH9102/CP2102)
-        at 115,200 baud. Safe to call after a USB EMI drop or hot-replug.
+        (Re-)opens the direct Arduino Mega USB-B serial connection
+        (Micro-USB OTG -> USB-A-to-USB-B) at 115,200 baud with DTR/RTS suppressed.
         """
         if not HAS_PYSERIAL:
             return False
         self._close_serial()
         self.resolved_serial_port = resolve_serial_port(self.serial_port_spec)
         try:
-            new_uart = serial.Serial(self.resolved_serial_port, baudrate=115200, timeout=0.5)
+            new_uart = open_serial_no_dtr(self.resolved_serial_port, baudrate=115200, timeout=0.5)
             with self._uart_lock:
                 self.uart = new_uart
             self._emit_hud("SERIAL_OPEN", {"serial_port": self.resolved_serial_port, "link_status": "WAIT_MEGA"})
@@ -896,7 +932,7 @@ class PiZeroVisionController:
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Failed to open '{self.resolved_serial_port}': {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"serial_port": self.resolved_serial_port, "reason": "USB-TTL OFFLINE"})
+            self._emit_hud("LINK_LOST", {"serial_port": self.resolved_serial_port, "reason": "MEGA USB OFFLINE"})
             return False
 
     def send_rearm_home(self) -> bool:
@@ -912,7 +948,7 @@ class PiZeroVisionController:
             return True
         except SERIAL_EXCEPTIONS:
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return False
 
     def write_paced_uart(self, packet: bytes, chunk_size: int = 32, sleep_fn=time.sleep):
@@ -973,7 +1009,7 @@ class PiZeroVisionController:
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Serial link error during READY poll: {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return False
         return False
 
@@ -996,7 +1032,7 @@ class PiZeroVisionController:
                         return "FAULT"
                 sleep_fn(0.05)
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL disconnect during target send: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB disconnect during target send: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
         return "NACK"
@@ -1028,7 +1064,7 @@ class PiZeroVisionController:
                 if clock() - start_t > timeout_s:
                     return "TIMEOUT"
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL disconnect awaiting 0x{target_opcode:02X}: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB disconnect awaiting 0x{target_opcode:02X}: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
 
@@ -1180,7 +1216,7 @@ class PiZeroVisionController:
                     if hb_sup is not None:
                         hb_sup.refresh_liveness(max_vision_stall_s)
                         if hb_sup.link_lost:
-                            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                             return _make_result("LINK_LOST")
                         if hb_sup.vision_stalled:
                             self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
@@ -1204,7 +1240,7 @@ class PiZeroVisionController:
                                 self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                                 return _make_result("VISION_STALL")
                             if hb_sup is not None and hb_sup.link_lost:
-                                self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                                self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                                 return _make_result("LINK_LOST")
                             retry_evaluated = self._update_retry_state(
                                 last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
@@ -1243,7 +1279,7 @@ class PiZeroVisionController:
                         self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                         return _make_result("VISION_STALL")
                     if hb_sup is not None and hb_sup.link_lost:
-                        self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                        self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                         return _make_result("LINK_LOST")
                     retry_evaluated = self._update_retry_state(
                         last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
@@ -1309,7 +1345,7 @@ class PiZeroVisionController:
                     self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                     return _make_result("VISION_STALL")
                 if hb_sup is not None and hb_sup.link_lost:
-                    self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+                    self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                     return _make_result("LINK_LOST")
                 if not retry_evaluated:
                     self._update_retry_state(
@@ -1358,9 +1394,9 @@ class PiZeroVisionController:
             self._emit_hud("SESSION_COMPLETE", {"picked": picked, "scans": scans})
             return _make_result("MAX_CYCLES")
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL link dropped mid-session: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB link dropped mid-session: {exc}", file=sys.stderr)
             self._close_serial()
-            self._emit_hud("LINK_LOST", {"reason": "USB-TTL DISCONNECT"})
+            self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
             return _make_result("LINK_LOST")
         finally:
             _stop_hb()
@@ -1429,7 +1465,7 @@ class PiZeroVisionController:
                     )
                     return "TIMEOUT"
         except SERIAL_EXCEPTIONS as exc:
-            print(f"[UART] USB-TTL link dropped during batch supervision: {exc}", file=sys.stderr)
+            print(f"[UART] Mega USB link dropped during batch supervision: {exc}", file=sys.stderr)
             self._close_serial()
             return "LINK_LOST"
 
@@ -1440,7 +1476,7 @@ def main():
     parser.add_argument("--camera-type", choices=("picamera2_imx219", "usb_v4l2"))
     parser.add_argument(
         "--serial-port", default=DEFAULT_SERIAL_PORT,
-        help="Mega serial port or 'auto' (prefers /dev/capsorter_mega -> /dev/ttyUSB* -> /dev/ttyACM* -> /dev/serial0)",
+        help="Mega USB-B serial port or 'auto' (prefers /dev/capsorter_mega -> /dev/ttyACM* -> /dev/ttyUSB* -> /dev/serial0)",
     )
     parser.add_argument("--bridge-occlusion-mm", type=float, default=BRIDGE_OCCLUSION_HALF_MM)
     parser.add_argument("--jaw-axis", choices=("X", "Y"), default=GRIPPER_JAW_AXIS)
@@ -1488,7 +1524,7 @@ def main():
         while not controller.wait_for_mega_ready(timeout_s=5.0):
             if controller.uart is None:
                 controller.reconnect_serial()
-            print("[V2] Mega not READY (homing, fault latched, or USB-TTL offline); retrying...")
+            print("[V2] Mega not READY (homing, fault latched, or Mega USB offline); retrying...")
             time.sleep(1.0)
         print("[V2] Mega READY. Starting closed-loop bin-side re-imaging vision loop.")
 
@@ -1510,7 +1546,7 @@ def main():
             result = controller.run_closed_loop_sort_session()
             if result["status"] == "LINK_LOST":
                 print(
-                    "[V2] USB-TTL link dropped mid-session; reopening serial port & waiting for operator re-arm...",
+                    "[V2] Mega USB link dropped mid-session; reopening serial port & waiting for operator re-arm...",
                     file=sys.stderr,
                 )
                 controller.reconnect_serial()

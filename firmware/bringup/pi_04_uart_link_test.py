@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # =========================================================================
-# Stage 7A Bench Test: Pi Zero 2 W <-> Level Shifter <-> Arduino Mega UART
+# Stage 7A Bench Test: Pi Zero 2 W <-> Direct USB-B <-> Arduino Mega Serial
 # Purpose:
-#   Verifies the Micro-USB OTG -> CH9102/CP2102 -> 3.3V/5V Shifter -> Mega
-#   Serial1 link step-by-step BEFORE running autonomous sorting:
+#   Verifies the Micro-USB OTG -> USB-A-to-USB-B Cable -> Mega USB-B Serial
+#   link step-by-step BEFORE running autonomous sorting:
 #     --mode ping          Query Mega status (READY / BUSY / FAULT)
 #     --mode rearm         Send explicit CMD_REARM_HOME (0xB4) & time homing
 #     --mode single-pick   Dispatch 1 CRC16-verified cap (0x5B) with 250 ms
@@ -51,20 +51,22 @@ def pack_single_target(x_mm: float, y_mm: float, color: int) -> bytes:
     return bytes([pzv.PROTOCOL_SINGLE_MAGIC]) + payload + struct.pack("<H", crc)
 
 
-def open_serial_or_exit(port_spec: str, baud: int = 115200):
+def open_serial_or_exit(port_spec: str, baud: int = 115200, boot_wait_s: float = 2.2):
     if not pzv.HAS_PYSERIAL:
         print("[ERROR] pyserial is not installed (run: pip3 install pyserial).", file=sys.stderr)
         sys.exit(2)
     port = pzv.resolve_serial_port(port_spec)
-    print(f"[UART] Opening {port} @ {baud} baud...")
+    print(f"[UART] Opening {port} @ {baud} baud (DTR/RTS suppressed)...")
     try:
-        ser = pzv.serial.Serial(port, baudrate=baud, timeout=0.5)
-        time.sleep(0.15)
+        ser = pzv.open_serial_no_dtr(port, baudrate=baud, timeout=0.5)
+        if boot_wait_s > 0.0:
+            time.sleep(boot_wait_s)
         return ser, port
     except Exception as exc:
         print(f"[FAIL] Could not open '{port}': {exc}", file=sys.stderr)
-        print("       Check: (1) OTG adapter in inner USB port, (2) udev rule installed,")
-        print("              (3) user is in 'dialout' group: sudo usermod -aG dialout $USER")
+        print("       Check: (1) OTG adapter in inner USB DATA port + USB-A/B cable into Mega,", file=sys.stderr)
+        print("              (2) 99-capsorter-mega.rules installed (/dev/capsorter_mega),", file=sys.stderr)
+        print("              (3) user is in 'dialout' group: sudo usermod -aG dialout $USER", file=sys.stderr)
         sys.exit(1)
 
 
@@ -87,8 +89,10 @@ def run_ping(ser, timeout_s: float = 3.0) -> int:
             return 0
         time.sleep(0.02)
     print("[FAIL] No reply from Mega within timeout!")
-    print("       Check: TX<->RX crossover across 3.3V/5V level shifter, LV=3.3V, HV=5.0V, shared GND,")
-    print("              and confirm final mega_motion.ino is uploaded on the Arduino Mega.")
+    print("       Check: (1) USB-A-to-USB-B cable seated in Mega USB-B & Pi OTG DATA port,")
+    print("              (2) VISION_USE_USB_SERIAL is set to 1 in mega_motion.ino (clean binary Serial),")
+    print("              (3) Common Star GND links Mega/Pi GND to 12V SMPS/Branch B Buck -V,")
+    print("              (4) If DTR reset occurred on open, increase --boot-wait-s 2.5 or add 10 uF RESET-GND cap.")
     return 1
 
 
@@ -180,8 +184,9 @@ def run_single_pick(ser, x_mm: float, y_mm: float, color: int, simulate_cut: boo
             if r and r[0] == pzv.CMD_STATUS_FAULT:
                 print("[PASS] Mega finished active cap, parked at (0,0), and latched FAILSAFE_HALT (0xB3)!")
                 print("       Run '--mode rearm' when ready to re-home.")
+                print("       (NOTE: Fit a removable 10 uF RESET-GND cap during autonomous runs so USB reconnect cannot auto-reset past FAILSAFE_HALT.)")
                 return 0
-            print("[WARN] Mega did not report CMD_STATUS_FAULT after 15 s; inspect Serial Monitor.")
+            print("[WARN] Mega did not report CMD_STATUS_FAULT after 15 s; re-run ping or inspect ENABLE_AUX_SERIAL1_DEBUG=1.")
             return 1
         time.sleep(0.02)
 
@@ -190,16 +195,18 @@ def run_single_pick(ser, x_mm: float, y_mm: float, color: int, simulate_cut: boo
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Stage 7A: Pi <-> Mega Binary UART Link & Dry-Run Tester")
+    parser = argparse.ArgumentParser(description="Stage 7A: Pi <-> Mega Direct USB-B Binary Protocol Tester")
     parser.add_argument("--mode", required=True, choices=("ping", "rearm", "single-pick", "uart-cut-test"))
     parser.add_argument("--serial-port", default=pzv.DEFAULT_SERIAL_PORT)
+    parser.add_argument("--boot-wait-s", type=float, default=2.2,
+                        help="Seconds to wait after USB-B open for ATmega16U2/CH340 bootloader settle (default: 2.2)")
     parser.add_argument("--x", type=float, default=150.0, help="Target board X in mm (18..282)")
     parser.add_argument("--y", type=float, default=150.0, help="Target board Y in mm (18..282)")
     parser.add_argument("--color", type=int, choices=(1, 2, 3, 4), default=1,
                         help="1=Red, 2=Yellow, 3=Green, 4=Blue")
     args = parser.parse_args()
 
-    ser, _ = open_serial_or_exit(args.serial_port)
+    ser, _ = open_serial_or_exit(args.serial_port, boot_wait_s=args.boot_wait_s)
     try:
         if args.mode == "ping":
             rc = run_ping(ser)
