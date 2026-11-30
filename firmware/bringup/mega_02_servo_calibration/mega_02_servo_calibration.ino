@@ -11,15 +11,21 @@
 //             z+ / z-    -> Nudge Z servo by +5 / -5 ticks
 //             g 210      -> Move Gripper servo to 210 ticks
 //             g+ / g-    -> Nudge Gripper servo by +5 / -5 ticks
-//             mark raised | pick | bin | open | close -> Save current tick
+//             mark raised | pick | bin | open | close | hold -> Save tick
 //             print      -> Print ready-to-paste #defines for mega_motion.ino
 //             off / on   -> Disable / Enable PCA9685 outputs (OE pin)
+// Stage 2 Gate (H3):
+//   - Measure Branch B 5V servo rail current while gripping an Ø28-32 mm cap.
+//   - Verify compliant TPU/spring jaw pads + PWM_GRIP_HOLD keep holding current
+//     < 250 mA with no continuous MG90S buzz/stall heating over a 30 s hold.
+//   - Verify top-retracted Z microswitch on Pin 24 opens/confirms at PWM_Z_RAISED.
 // =========================================================================
 #include <Wire.h>
 #include <Adafruit_PWMServoDriver.h>
 
 #define PIN_STEPPER_EN     8   // Locked HIGH (XY steppers disabled!)
 #define PIN_SERVO_OE       9   // Active LOW PCA9685 Output Enable
+#define PIN_Z_HOME        24   // Top-retracted Z confirmation switch (NC to GND)
 #define PIN_ESTOP         25   // NC E-Stop Aux Contact (HIGH = active)
 
 #define SERVO_Z_CH         0
@@ -38,6 +44,7 @@ int savedPick   = 410;
 int savedBin    = 320;
 int savedOpen   = 210;
 int savedClose  = 385;
+int savedHold   = 370;
 bool outputsEnabled = false;
 String cmdBuf = "";
 
@@ -62,7 +69,8 @@ void applyZ(int ticks) {
   pca.setPWM(SERVO_Z_CH, 0, (uint16_t)curZ);
   Serial.print(F("[Z_CH0] -> "));
   Serial.print(curZ);
-  Serial.println(F(" ticks"));
+  Serial.print(F(" ticks | Pin24 Z_RETRACT_SW="));
+  Serial.println(digitalRead(PIN_Z_HOME) == HIGH ? F("OPEN (RETRACTED)") : F("CLOSED (LOWERED)"));
 }
 
 void applyG(int ticks) {
@@ -70,7 +78,7 @@ void applyG(int ticks) {
   pca.setPWM(SERVO_GRIPPER_CH, 0, (uint16_t)curG);
   Serial.print(F("[GRIP_CH1] -> "));
   Serial.print(curG);
-  Serial.println(F(" ticks"));
+  Serial.println(F(" ticks (check Branch B current < 250 mA on cap!)"));
 }
 
 void printDefines() {
@@ -80,6 +88,7 @@ void printDefines() {
   Serial.print(F("#define PWM_Z_LOWER_BIN   ")); Serial.println(savedBin);
   Serial.print(F("#define PWM_GRIP_OPEN     ")); Serial.println(savedOpen);
   Serial.print(F("#define PWM_GRIP_CLOSE    ")); Serial.println(savedClose);
+  Serial.print(F("#define PWM_GRIP_HOLD     ")); Serial.println(savedHold);
   Serial.println(F("------------------------------------------------------------\n"));
 }
 
@@ -87,7 +96,7 @@ void printHelp() {
   Serial.println(F("Commands:"));
   Serial.println(F("  z <100..520>   Set Z servo ticks      | z+ / z-  Nudge +/-5 ticks"));
   Serial.println(F("  g <100..520>   Set Gripper ticks      | g+ / g-  Nudge +/-5 ticks"));
-  Serial.println(F("  mark raised | mark pick | mark bin | mark open | mark close"));
+  Serial.println(F("  mark raised | mark pick | mark bin | mark open | mark close | mark hold"));
   Serial.println(F("  print          Print #defines         | on / off Toggle servo OE"));
 }
 
@@ -126,6 +135,8 @@ void handleCommand(String line) {
     savedOpen = curG; Serial.print(F("[SAVED] PWM_GRIP_OPEN = ")); Serial.println(savedOpen);
   } else if (line == "mark close") {
     savedClose = curG; Serial.print(F("[SAVED] PWM_GRIP_CLOSE = ")); Serial.println(savedClose);
+  } else if (line == "mark hold") {
+    savedHold = curG; Serial.print(F("[SAVED] PWM_GRIP_HOLD = ")); Serial.println(savedHold);
   } else if (line == "print") {
     printDefines();
   } else {
@@ -139,6 +150,7 @@ void setup() {
   digitalWrite(PIN_STEPPER_EN, HIGH); // Keep XY steppers disabled!
   pinMode(PIN_SERVO_OE, OUTPUT);
   digitalWrite(PIN_SERVO_OE, HIGH);
+  pinMode(PIN_Z_HOME, INPUT_PULLUP);
   pinMode(PIN_ESTOP, INPUT_PULLUP);
 
   Serial.begin(115200);

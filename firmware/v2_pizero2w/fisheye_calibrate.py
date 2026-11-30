@@ -36,7 +36,7 @@ def calibrate_intrinsics_from_checkerboards(
     pattern_size: tuple = (9, 6),
     square_size_mm: float = 25.0,
     lens_model: str = "fisheye",
-    min_images: int = 8,
+    min_images: int = 12,
     max_reproj_err: float = 1.0,
 ):
     """
@@ -127,13 +127,20 @@ def compute_homography_from_fiducials(
     check_points_px: np.ndarray = None,
     check_points_mm: np.ndarray = None,
     max_check_err_mm: float = 2.5,
+    require_check_points: bool = True,
+    min_check_points: int = 4,
+    max_cond: float = 50.0,
+    max_scale_ratio: float = 2.5,
 ) -> np.ndarray:
     """
     Computes 3x3 planar homography matrix H mapping rectified image pixels
-    (u, v) to physical sorting board coordinates (X_mm, Y_mm) after validating
-    strict quadrilateral geometry (image bounds, convexity, clockwise winding,
-    minimum area, side ratios, interior angles, TL->TR->BR->BL orientation),
-    corner round-trip accuracy, and optional interior check-point accuracy.
+    (u, v) to physical sorting board coordinates (X_mm, Y_mm) after validating:
+      1. Strict quadrilateral geometry (bounds, convexity, clockwise winding,
+         minimum area, side ratios, interior angles, TL->TR->BR->BL orientation).
+      2. Normalized homography conditioning (cond(H_norm) <= max_cond) and local
+         projective Jacobian scale ratio across board center & corners.
+      3. Mandatory independent interior check-point accuracy (since a 4-point
+         homography fits its own 4 corners tautologically with ~0 residual).
     """
     rect_pts = np.asarray(rectified_pixel_corners, dtype=np.float32).reshape((4, 2))
     if not np.all(np.isfinite(rect_pts)):
@@ -232,6 +239,50 @@ def compute_homography_from_fiducials(
         raise ValueError("Degenerate fiducial corners produced a singular homography matrix.")
 
     H = H.astype(np.float64)
+
+    # 4b. Normalized conditioning & projective Jacobian scale consistency across the board
+    px_scale = max(1.0, float(np.mean(edge_lens)))
+    px_center = np.mean(rect_pts, axis=0)
+    T_src = np.array([
+        [1.0 / px_scale, 0.0, -px_center[0] / px_scale],
+        [0.0, 1.0 / px_scale, -px_center[1] / px_scale],
+        [0.0, 0.0, 1.0],
+    ], dtype=np.float64)
+    T_dst = np.array([
+        [1.0 / 300.0, 0.0, -0.5],
+        [0.0, 1.0 / 300.0, -0.5],
+        [0.0, 0.0, 1.0],
+    ], dtype=np.float64)
+    H_norm = T_dst @ H @ np.linalg.inv(T_src)
+    cond_val = float(np.linalg.cond(H_norm))
+    if not np.isfinite(cond_val) or cond_val > max_cond:
+        raise ValueError(
+            f"Ill-conditioned homography (cond={cond_val:.2f} > {max_cond:.1f}); re-capture fiducials."
+        )
+
+    # Check local area scale (|det(J)|) at 4 corners + quad centroid to reject projective blowup
+    probe_pts = np.vstack([rect_pts, px_center.reshape(1, 2)]).astype(np.float64)
+    local_scales = []
+    for pu, pv in probe_pts:
+        w = H[2, 0] * pu + H[2, 1] * pv + H[2, 2]
+        if abs(w) < 1e-9:
+            raise ValueError("Homography vanishes (w ~ 0) inside workspace.")
+        x_m = (H[0, 0] * pu + H[0, 1] * pv + H[0, 2]) / w
+        y_m = (H[1, 0] * pu + H[1, 1] * pv + H[1, 2]) / w
+        dx_du = (H[0, 0] - x_m * H[2, 0]) / w
+        dx_dv = (H[0, 1] - x_m * H[2, 1]) / w
+        dy_du = (H[1, 0] - y_m * H[2, 0]) / w
+        dy_dv = (H[1, 1] - y_m * H[2, 1]) / w
+        jac_det = abs(dx_du * dy_dv - dx_dv * dy_du)
+        if not np.isfinite(jac_det) or jac_det <= 0.0:
+            raise ValueError("Degenerate homography Jacobian inside workspace.")
+        local_scales.append(float(np.sqrt(jac_det)))
+    scale_ratio = max(local_scales) / min(local_scales)
+    if scale_ratio > max_scale_ratio:
+        raise ValueError(
+            f"Excessive projective scale variation across board ({scale_ratio:.2f}x > {max_scale_ratio:.2f}x)."
+        )
+
     mapped = cv2.perspectiveTransform(rect_pts.reshape(1, 4, 2), H).reshape(4, 2)
     max_err = float(np.max(np.linalg.norm(mapped - BOARD_CORNERS_MM, axis=1)))
     if max_err > max_corner_err_mm:
@@ -239,14 +290,24 @@ def compute_homography_from_fiducials(
             f"Homography corner mapping error {max_err:.4f} mm exceeds limit {max_corner_err_mm:.4f} mm."
         )
 
-    # 5. Optional independent interior check-point verification (e.g., board center or test grid)
-    if check_points_px is not None or check_points_mm is not None:
+    # 5. Mandatory independent interior check-point verification (4-corner fit alone is tautological!)
+    if check_points_px is None and check_points_mm is None:
+        if require_check_points:
+            raise ValueError(
+                f"Independent interior check points (>= {min_check_points} points, e.g. center + 4 quadrants or 5x5 grid) "
+                "are required because a 4-point homography fits its own corners exactly. "
+                "Provide --check-points-px and --check-points-mm."
+            )
+    else:
         if check_points_px is None or check_points_mm is None:
             raise ValueError("Provide both check_points_px and check_points_mm together.")
         chk_px = np.asarray(check_points_px, dtype=np.float32).reshape((-1, 2))
         chk_mm = np.asarray(check_points_mm, dtype=np.float64).reshape((-1, 2))
-        if chk_px.shape != chk_mm.shape or chk_px.shape[0] == 0:
-            raise ValueError("check_points_px and check_points_mm must be non-empty Nx2 arrays of matching shape.")
+        if chk_px.shape != chk_mm.shape or chk_px.shape[0] < (min_check_points if require_check_points else 1):
+            raise ValueError(
+                f"check_points_px and check_points_mm must match and provide at least "
+                f"{min_check_points if require_check_points else 1} interior check point(s)."
+            )
         if not (np.all(np.isfinite(chk_px)) and np.all(np.isfinite(chk_mm))):
             raise ValueError("Interior check points contain non-finite values.")
         mapped_chk = cv2.perspectiveTransform(chk_px.reshape(1, -1, 2), H).reshape(-1, 2)
@@ -270,11 +331,27 @@ def save_validated_calibration(
     reprojection_error_px: float,
     camera_height_mm: float = 0.0,
     cap_height_mm: float = 13.0,
+    tool_offset_x_mm: float = 0.0,
+    tool_offset_y_mm: float = 0.0,
+    interior_check_verified: bool = True,
+    allow_zero_parallax: bool = False,
 ):
     if camera_type not in VALID_CAMERA_TYPES:
         raise ValueError(f"Unsupported camera_type '{camera_type}'")
     if lens_model not in VALID_LENS_MODELS:
         raise ValueError(f"Unsupported lens_model '{lens_model}'")
+
+    cam_h = float(camera_height_mm)
+    cap_h = float(cap_height_mm)
+    tox = float(tool_offset_x_mm)
+    toy = float(tool_offset_y_mm)
+    if not all(np.isfinite([cam_h, cap_h, tox, toy])):
+        raise ValueError("camera_height_mm, cap_height_mm, and tool_offset_x/y_mm must be finite.")
+    if not allow_zero_parallax and not (cam_h > cap_h and cap_h > 0.0):
+        raise ValueError(
+            f"Fail-closed parallax guard: camera_height_mm ({cam_h:.1f}) must be > cap_height_mm ({cap_h:.1f} > 0). "
+            "Measure overhead lens height H_cam (typically 220-450 mm) and pass --camera-height-mm."
+        )
 
     out_dir = os.path.dirname(out_path)
     if out_dir:
@@ -290,15 +367,19 @@ def save_validated_calibration(
         lens_model=np.array(lens_model),
         image_size=np.array([int(image_size[0]), int(image_size[1])], dtype=np.int32),
         reprojection_error_px=np.array(float(reprojection_error_px), dtype=np.float64),
-        camera_height_mm=np.array(float(camera_height_mm), dtype=np.float64),
-        cap_height_mm=np.array(float(cap_height_mm), dtype=np.float64),
+        camera_height_mm=np.array(cam_h, dtype=np.float64),
+        cap_height_mm=np.array(cap_h, dtype=np.float64),
+        tool_offset_x_mm=np.array(tox, dtype=np.float64),
+        tool_offset_y_mm=np.array(toy, dtype=np.float64),
+        interior_check_verified=np.array(bool(interior_check_verified), dtype=bool),
         calibrated=np.array(True, dtype=bool),
         calibrated_utc=np.array(timestamp),
     )
     print(
         f"[OK] Saved validated calibration ({camera_type}, {lens_model}, "
         f"{image_size[0]}x{image_size[1]}, RMS={reprojection_error_px:.4f} px, "
-        f"H_cam={camera_height_mm:.1f} mm, h_cap={cap_height_mm:.1f} mm) -> {out_path}"
+        f"H_cam={cam_h:.1f} mm, h_cap={cap_h:.1f} mm, "
+        f"tool_offset=({tox:.1f},{toy:.1f}) mm, interior_ok={interior_check_verified}) -> {out_path}"
     )
 
 
@@ -366,8 +447,8 @@ def main():
         help="Path to JSON file containing a 4x2 list of rectified fiducial pixel corners",
     )
     parser.add_argument(
-        "--min-images", type=int, default=8,
-        help="Minimum valid checkerboard images required (default: 8)",
+        "--min-images", type=int, default=12,
+        help="Minimum valid full-FOV checkerboard images required (default: 12)",
     )
     parser.add_argument(
         "--max-reproj-err", type=float, default=1.0,
@@ -375,15 +456,23 @@ def main():
     )
     parser.add_argument(
         "--camera-height-mm", type=float, default=0.0,
-        help="Measured overhead camera lens height above board plane in mm for radial parallax correction (0 disables)",
+        help="Measured overhead camera lens height above board plane in mm (REQUIRED > cap-height-mm for parallax)",
     )
     parser.add_argument(
         "--cap-height-mm", type=float, default=13.0,
         help="Nominal bottle-cap height in mm used with --camera-height-mm parallax compensation (default: 13.0)",
     )
     parser.add_argument(
+        "--tool-offset-x", type=float, default=0.0,
+        help="Measured Stage 3 TOOL_OFFSET_X_MM synced with mega_motion.ino (default: 0.0)",
+    )
+    parser.add_argument(
+        "--tool-offset-y", type=float, default=0.0,
+        help="Measured Stage 3 TOOL_OFFSET_Y_MM synced with mega_motion.ino (default: 0.0)",
+    )
+    parser.add_argument(
         "--check-points-px",
-        help="Optional interior rectified check points as 'u0,v0;u1,v1;...' to verify homography accuracy",
+        help="Mandatory >=4 independent interior rectified check points 'u0,v0;u1,v1;...' (e.g. center + 4 quadrants)",
     )
     parser.add_argument(
         "--check-points-mm",
@@ -392,6 +481,14 @@ def main():
     parser.add_argument(
         "--max-check-err-mm", type=float, default=2.5,
         help="Maximum allowed interior check-point mapping error in mm (default: 2.5)",
+    )
+    parser.add_argument(
+        "--allow-unchecked-homography", action="store_true",
+        help="Test-only override allowing 4-corner homography without independent interior check points",
+    )
+    parser.add_argument(
+        "--allow-zero-parallax", action="store_true",
+        help="Test-only override allowing camera-height-mm <= cap-height-mm (disables parallax compensation)",
     )
     parser.add_argument(
         "--out",
@@ -428,6 +525,7 @@ def main():
         check_points_px=check_px,
         check_points_mm=check_mm,
         max_check_err_mm=args.max_check_err_mm,
+        require_check_points=not args.allow_unchecked_homography,
     )
     default_out = (
         "calibration_csi_imx219.npz"
@@ -443,6 +541,10 @@ def main():
         reprojection_error_px=rms,
         camera_height_mm=args.camera_height_mm,
         cap_height_mm=args.cap_height_mm,
+        tool_offset_x_mm=args.tool_offset_x,
+        tool_offset_y_mm=args.tool_offset_y,
+        interior_check_verified=(check_px is not None and len(check_px) >= 4),
+        allow_zero_parallax=args.allow_zero_parallax,
     )
 
 

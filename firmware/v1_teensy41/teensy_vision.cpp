@@ -1,7 +1,7 @@
 // =========================================================================
 // Teensy 4.1 - Embedded Vision & Closed-Loop Bin-Side Planner (V1)
 // Status: Pre-Validation Engineering Firmware (requires bench calibration)
-// Hardware: ARM Cortex-M7 @ 600 MHz | RAM: 1024 KB | 3.3V ONLY (NOT 5V tolerant)
+// Hardware: ARM Cortex-M7 @ 600 MHz | 512 KiB DTCM + 512 KiB DMAMEM (RAM2) | 3.3V ONLY
 // Wiring:
 //   Serial2 (Pin 7 RX2, Pin 8 TX2) <-> ESP32-CAM UART2 (921,600 baud, 3.3V)
 //   Serial1 (Pin 0 RX1, Pin 1 TX1) <-> Bidirectional 3.3V/5V Shifter <-> Mega Serial1 (115,200)
@@ -18,18 +18,20 @@
 #define BFS_QUEUE_SIZE            8192               // 32 KiB ring queue; overflow explicitly rejected
 #define SPLIT_ROI_MAX             160                // Max ROI dim for merged same-color split (25.6 KB DMAMEM)
 
-// Continuous 300x300 mm Open Flat Plywood Workspace & X-Axis Gripper Geometry
+// Continuous 300x300 mm Open Flat Sorting Workspace & X-Axis Gripper Geometry
 #define CAP_RADIUS_MM             15.0f   // Nominal cap radius (28-32 mm diameter)
 #define MIN_CAP_SEP_MM            22.0f   // Spatial NMS radius (distinguishes touching 28 mm caps)
 #define GRIPPER_JAW_AXIS_X        1       // 1 = jaws open along X-axis, 0 = Y-axis
 #define JAW_INNER_HALF_MM         18.0f   // Open jaw inner gap = 36 mm (+/-18 mm)
 #define JAW_OUTER_HALF_MM         26.0f   // Outer jaw finger reach (+/-26 mm along jaw axis)
 #define JAW_WIDTH_HALF_MM         10.0f   // Jaw pad half-width perpendicular to jaw axis
-#define JAW_CLEARANCE_PAD_MM      1.5f    // Extra collision clearance margin around neighbor caps
+#define JAW_CLEARANCE_PAD_MM      1.5f    // Extra clearance around Ø32 mm neighbor rims (rCheck = 17.5 mm)
 
-// Overhead Camera Bridge Occlusion, Parallax & Retry Quarantine Guard
-#define BRIDGE_OCCLUSION_HALF_MM  35.0f   // Masked horizontal Y band around BIN_Y (0 disables)
-#define CAMERA_HEIGHT_MM          0.0f    // Set measured overhead lens height in mm (0 disables parallax)
+// Overhead Camera Bridge Occlusion, Frame Alignment, Parallax & Retry Quarantine Guard
+#define BRIDGE_OCCLUSION_HALF_MM  35.0f   // Masked horizontal Y band around occludedBoardY (0 disables)
+#define TOOL_OFFSET_X_MM          0.0f    // MUST match mega_motion.ino calibrated TOOL_OFFSET_X_MM
+#define TOOL_OFFSET_Y_MM          0.0f    // MUST match mega_motion.ino calibrated TOOL_OFFSET_Y_MM
+#define CAMERA_HEIGHT_MM          0.0f    // MUST set measured lens height (> CAP_HEIGHT_MM) before V1_CALIBRATION_VERIFIED=1
 #define CAP_HEIGHT_MM             13.0f   // Nominal cap top height above board plane (mm)
 #define MISSED_PICK_RADIUS_MM     14.0f   // Same-color cap still within 14 mm => missed attempt
 #define MAX_PICK_RETRIES          3       // Quarantine stuck/unpickable spot after 3 failed attempts
@@ -51,10 +53,15 @@
 #define BATCH_OVERHEAD_MS       30000UL  // Homing/parking & handshake margin
 
 // FAIL-CLOSED CALIBRATION GUARD:
-// Measure the 4 board corner fiducials (Top-Left, Top-Right, Bottom-Right, Bottom-Left)
-// in pixels at the installed camera height, update BOARD_FIDUCIALS_PX below, verify mapped
-// test-grid accuracy across board edges, and ONLY THEN set V1_CALIBRATION_VERIFIED to 1.
+// Measure the 4 board corner fiducials (Top-Left, Top-Right, Bottom-Right, Bottom-Left),
+// measured CAMERA_HEIGHT_MM (> CAP_HEIGHT_MM), and TOOL_OFFSET_X/Y_MM matching Mega,
+// verify mapped interior test-grid accuracy across board edges, and ONLY THEN set to 1.
 #define V1_CALIBRATION_VERIFIED  0
+
+static_assert(
+  !V1_CALIBRATION_VERIFIED || ((CAMERA_HEIGHT_MM) > (CAP_HEIGHT_MM) && (CAP_HEIGHT_MM) > 0.0f),
+  "Fail-closed parallax guard: set measured CAMERA_HEIGHT_MM > CAP_HEIGHT_MM before V1_CALIBRATION_VERIFIED=1"
+);
 
 const float BOARD_FIDUCIALS_MM[4][2] = {
   {   0.0f,   0.0f },  // Top-Left (Origin)
@@ -71,7 +78,7 @@ const float BOARD_FIDUCIALS_PX[4][2] = {
   {  16.0f, 224.0f }   // Bottom-Left fiducial (u, v)
 };
 
-// Allocate large buffers in Teensy 4.1 DMAMEM (512 KB RAM2)
+// Allocate large buffers in Teensy 4.1 DMAMEM (381,952 B = 373.0 KiB / 512 KiB RAM2 = 72.9%)
 DMAMEM uint8_t  serial2RxBuf[16384]; // 16 KB DMA RX buffer prevents 921,600 baud drops
 DMAMEM uint8_t  imageBuffer[FRAME_BYTES];
 DMAMEM uint8_t  rawMask[FRAME_PIXELS];
@@ -99,10 +106,24 @@ CapTarget detectedCaps[MAX_BATCH_CAPS];
 uint32_t  detectedAreas[MAX_BATCH_CAPS];
 bool      detectedSafe[MAX_BATCH_CAPS];
 uint8_t   capCount       = 0;
+
+// Persistent occluded obstacle memory across bin-side scans (H5)
+CapTarget knownBoardCaps[MAX_BATCH_CAPS];
+uint8_t   knownBoardCount = 0;
+CapTarget obstaclePool[MAX_BATCH_CAPS];
+
 uint16_t  currentBatchId = 1;
 float     H[9]           = {0};
+float     camCenterBoardX = BOARD_SIZE_MM * 0.5f;
+float     camCenterBoardY = BOARD_SIZE_MM * 0.5f;
 bool      homographyOk   = false;
 bool      megaFaulted    = false;
+bool      megaUnhomed    = false;
+
+// Framed 5-byte CRC16 Mega control link state (0x5C Host->Mega, 0x5D Mega->Host)
+uint8_t   megaTxSeq      = 0;
+uint8_t   megaRxBuf[16];
+uint8_t   megaRxLen      = 0;
 
 RetryZone retryZones[MAX_RETRY_RECORDS];
 uint8_t   retryZoneCount = 0;
@@ -197,20 +218,69 @@ bool computeHomography4Pt(const float srcPx[4][2], const float dstMm[4][2], floa
   return true;
 }
 
+void clearMegaRxBuffer() {
+  while (Serial1.available() > 0) Serial1.read();
+  megaRxLen = 0;
+}
+
+void sendMegaCtrlCmd(uint8_t opcode, bool flushRx = false) {
+  if (flushRx) clearMegaRxBuffer();
+  ControlFrame f = makeControlFrame(PROTOCOL_CTRL_H2M_MAGIC, opcode, ++megaTxSeq);
+  Serial1.write((const uint8_t *)&f, sizeof(ControlFrame));
+  Serial1.flush();
+}
+
+// Non-blocking CRC16-verified 5B Mega->Host (0x5D) reply extractor with 1-byte resync.
+bool pollMegaCtrlReply(uint8_t *outOpcode) {
+  while (Serial1.available() > 0 && megaRxLen < sizeof(megaRxBuf)) {
+    megaRxBuf[megaRxLen++] = (uint8_t)Serial1.read();
+  }
+  while (megaRxLen > 0) {
+    if (megaRxBuf[0] != PROTOCOL_CTRL_M2H_MAGIC) {
+      memmove(megaRxBuf, megaRxBuf + 1, --megaRxLen);
+      continue;
+    }
+    if (megaRxLen < sizeof(ControlFrame)) {
+      return false;
+    }
+    ControlFrame f;
+    memcpy(&f, megaRxBuf, sizeof(ControlFrame));
+    if (verifyControlFrame(f, PROTOCOL_CTRL_M2H_MAGIC)) {
+      *outOpcode = f.opcode;
+      megaRxLen -= sizeof(ControlFrame);
+      if (megaRxLen > 0) {
+        memmove(megaRxBuf, megaRxBuf + sizeof(ControlFrame), megaRxLen);
+      }
+      return true;
+    }
+    // CRC16 mismatch -> discard 1 byte and resync
+    memmove(megaRxBuf, megaRxBuf + 1, --megaRxLen);
+  }
+  return false;
+}
+
+bool isMegaFaultReply(uint8_t resp) {
+  return (resp == CMD_RECOVERY_HALT || resp == CMD_HARD_FAULT ||
+          resp == CMD_STATUS_FAULT || resp == CMD_STATUS_UNCONFIGURED);
+}
+
 void serviceMegaLinkDuringStream(MegaLinkFlags *flags) {
   if (!flags || !flags->active) return;
   uint32_t now = millis();
   if (now - flags->lastPingMs >= HEARTBEAT_INTERVAL_MS) {
-    Serial1.write(CMD_HEARTBEAT_PING);
+    sendMegaCtrlCmd(CMD_HEARTBEAT_PING);
     flags->lastPingMs = now;
   }
-  while (Serial1.available() > 0) {
-    uint8_t resp = (uint8_t)Serial1.read();
+  uint8_t resp = 0;
+  while (pollMegaCtrlReply(&resp)) {
     if (resp == CMD_CAP_PROGRESS) {
       flags->gotProgress = true;
     } else if (resp == CMD_AWAIT_NEXT) {
       flags->gotAwaitNext = true;
-    } else if (resp == CMD_RECOVERY_HALT || resp == CMD_HARD_FAULT || resp == CMD_STATUS_FAULT) {
+    } else if (resp == CMD_STATUS_UNHOMED) {
+      megaUnhomed = true;
+      flags->gotFault = true;
+    } else if (isMegaFaultReply(resp)) {
       flags->gotFault = true;
       megaFaulted = true;
     }
@@ -243,18 +313,27 @@ bool waitForMegaReady(uint32_t timeoutMs) {
   uint32_t lastPollMs = 0;
   while (timeoutMs == 0 || (millis() - startMs < timeoutMs)) {
     if (lastPollMs == 0 || (millis() - lastPollMs >= READY_POLL_INTERVAL_MS)) {
-      while (Serial1.available() > 0) Serial1.read();
-      Serial1.write(CMD_QUERY_STATUS);
-      Serial1.flush();
+      sendMegaCtrlCmd(CMD_QUERY_STATUS, true);
       lastPollMs = millis();
     }
-    while (Serial1.available() > 0) {
-      uint8_t resp = (uint8_t)Serial1.read();
+    uint8_t resp = 0;
+    while (pollMegaCtrlReply(&resp)) {
       if (resp == CMD_STATUS_READY) {
         megaFaulted = false;
+        megaUnhomed = false;
         return true;
       }
-      if (resp == CMD_STATUS_FAULT || resp == CMD_HARD_FAULT || resp == CMD_RECOVERY_HALT) {
+      if (resp == CMD_STATUS_UNHOMED) {
+        megaUnhomed = true;
+        Serial.println(F("[TEENSY] Mega in STATE_UNHOMED (actuators disabled). Turn 12V ON & send 'REARM'."));
+        return false;
+      }
+      if (resp == CMD_STATUS_UNCONFIGURED) {
+        megaFaulted = true;
+        Serial.println(F("[TEENSY] Mega reports MEGA_CALIBRATION_VERIFIED=0; complete bench calibration first."));
+        return false;
+      }
+      if (isMegaFaultReply(resp)) {
         megaFaulted = true;
         Serial.println(F("[TEENSY] Mega reports FAULT/HALT; motion inhibited until operator re-arm."));
         return false;
@@ -359,13 +438,29 @@ void cleanColorMask3x3() {
   }
 }
 
+void updateOpticalCenterBoardMm() {
+  // Project true image center (FRAME_WIDTH/2, FRAME_HEIGHT/2) through H instead of assuming (150, 150) (H6)
+  float u = FRAME_WIDTH * 0.5f;
+  float v = FRAME_HEIGHT * 0.5f;
+  float w = H[6] * u + H[7] * v + H[8];
+  if (fabsf(w) > 1e-6f) {
+    float bx = (H[0] * u + H[1] * v + H[2]) / w;
+    float by = (H[3] * u + H[4] * v + H[5]) / w;
+    if (isfinite(bx) && isfinite(by) && bx >= -50.0f && bx <= 350.0f && by >= -50.0f && by <= 350.0f) {
+      camCenterBoardX = bx;
+      camCenterBoardY = by;
+      return;
+    }
+  }
+  camCenterBoardX = BOARD_SIZE_MM * 0.5f;
+  camCenterBoardY = BOARD_SIZE_MM * 0.5f;
+}
+
 void applyParallaxCorrection(float *x_mm, float *y_mm) {
   if (CAMERA_HEIGHT_MM > CAP_HEIGHT_MM && CAP_HEIGHT_MM > 0.0f) {
     float scale = 1.0f - (CAP_HEIGHT_MM / CAMERA_HEIGHT_MM);
-    const float cx = BOARD_SIZE_MM * 0.5f;
-    const float cy = BOARD_SIZE_MM * 0.5f;
-    *x_mm = cx + (*x_mm - cx) * scale;
-    *y_mm = cy + (*y_mm - cy) * scale;
+    *x_mm = camCenterBoardX + (*x_mm - camCenterBoardX) * scale;
+    *y_mm = camCenterBoardY + (*y_mm - camCenterBoardY) * scale;
   }
 }
 
@@ -649,18 +744,23 @@ bool circleIntersectsRect(float cx, float cy, float r, float x0, float y0, float
   return (dx * dx + dy * dy) < (r * r);
 }
 
-uint8_t countJawCollisions(uint8_t idx, const CapTarget *caps, uint8_t count, float *outMinDist) {
-  float tx = caps[idx].boardX_mm;
-  float ty = caps[idx].boardY_mm;
-  float rCheck = CAP_RADIUS_MM + JAW_CLEARANCE_PAD_MM;
+uint8_t countJawCollisions(
+  const CapTarget &target,
+  const CapTarget *obstacles,
+  uint8_t obsCount,
+  float *outMinDist
+) {
+  float tx = target.boardX_mm;
+  float ty = target.boardY_mm;
+  float rCheck = CAP_RADIUS_MAX_MM + JAW_CLEARANCE_PAD_MM; // 16.0 + 1.5 = 17.5 mm (Ø32 mm worst-case)
   bool negBlocked = false, posBlocked = false;
   float minDist = 1e9f;
 
-  for (uint8_t j = 0; j < count; j++) {
-    if (j == idx) continue;
-    float ox = caps[j].boardX_mm;
-    float oy = caps[j].boardY_mm;
+  for (uint8_t j = 0; j < obsCount; j++) {
+    float ox = obstacles[j].boardX_mm;
+    float oy = obstacles[j].boardY_mm;
     float d = hypotf(ox - tx, oy - ty);
+    if (d < 1e-3f) continue;
     if (d < minDist) minDist = d;
 
 #if GRIPPER_JAW_AXIS_X
@@ -690,6 +790,41 @@ uint8_t countJawCollisions(uint8_t idx, const CapTarget *caps, uint8_t count, fl
 
   *outMinDist = minDist;
   return (uint8_t)(negBlocked ? 1 : 0) + (uint8_t)(posBlocked ? 1 : 0);
+}
+
+// Combines freshly visible caps with previously observed caps hidden beneath the
+// Y-bridge occlusion strip so outer hidden caps remain physical jaw obstacles (H5).
+uint8_t buildObstaclePoolWithGhosts(
+  const CapTarget *freshCaps,
+  uint8_t freshCount,
+  bool hasOccludedY,
+  float occludedBoardY,
+  const CapTarget *excludeTarget,
+  CapTarget *outPool,
+  uint8_t *outGhostCount
+) {
+  uint8_t total = 0;
+  uint8_t ghosts = 0;
+  for (uint8_t i = 0; i < freshCount && total < MAX_BATCH_CAPS; i++) {
+    outPool[total++] = freshCaps[i];
+  }
+  if (hasOccludedY && BRIDGE_OCCLUSION_HALF_MM > 0.0f) {
+    for (uint8_t i = 0; i < knownBoardCount && total < MAX_BATCH_CAPS; i++) {
+      if (fabsf(knownBoardCaps[i].boardY_mm - occludedBoardY) > BRIDGE_OCCLUSION_HALF_MM) {
+        continue;
+      }
+      if (excludeTarget != nullptr &&
+          knownBoardCaps[i].color == excludeTarget->color &&
+          hypotf(knownBoardCaps[i].boardX_mm - excludeTarget->boardX_mm,
+                 knownBoardCaps[i].boardY_mm - excludeTarget->boardY_mm) <= MISSED_PICK_RADIUS_MM) {
+        continue;
+      }
+      outPool[total++] = knownBoardCaps[i];
+      ghosts++;
+    }
+  }
+  if (outGhostCount) *outGhostCount = ghosts;
+  return total;
 }
 
 bool isCapQuarantined(const CapTarget &cap) {
@@ -790,9 +925,12 @@ bool selectNextCapClearanceAware(
   const CapTarget *caps,
   const bool *safeFlags,
   uint8_t count,
+  const CapTarget *obstacles,
+  uint8_t obsCount,
   float curX,
   float curY,
-  CapTarget *outSelected
+  CapTarget *outSelected,
+  uint8_t *outBlockedSides = nullptr
 ) {
   int16_t bestIdx      = -1;
   uint8_t bestPenalty  = 255;
@@ -805,7 +943,7 @@ bool selectNextCapClearanceAware(
 
     uint8_t penalty = hasCapRetryPenalty(caps[i]) ? 1 : 0;
     float minNeigh = 1e9f;
-    uint8_t blocked = countJawCollisions(i, caps, count, &minNeigh);
+    uint8_t blocked = countJawCollisions(caps[i], obstacles, obsCount, &minNeigh);
     float travel = hypotf(caps[i].boardX_mm - curX, caps[i].boardY_mm - curY);
 
     bool better = (bestIdx < 0) ||
@@ -825,6 +963,7 @@ bool selectNextCapClearanceAware(
 
   if (bestIdx < 0) return false;
   *outSelected = caps[bestIdx];
+  if (outBlockedSides) *outBlockedSides = bestBlocked;
   return true;
 }
 
@@ -837,17 +976,21 @@ bool sendSingleTargetToMega(const CapTarget &cap) {
   pkt[17] = (uint8_t)((crc >> 8) & 0xFF);
 
   for (uint8_t attempt = 0; attempt < 3; attempt++) {
-    while (Serial1.available() > 0) Serial1.read();
+    clearMegaRxBuffer();
     Serial1.write(pkt, sizeof(pkt));
     Serial1.flush();
 
     uint32_t waitStart = millis();
     while (millis() - waitStart < 1000) {
-      if (Serial1.available() > 0) {
-        uint8_t resp = (uint8_t)Serial1.read();
+      uint8_t resp = 0;
+      if (pollMegaCtrlReply(&resp)) {
         if (resp == CMD_BATCH_ACK) return true;
         if (resp == CMD_BATCH_NACK) break;
-        if (resp == CMD_HARD_FAULT || resp == CMD_RECOVERY_HALT || resp == CMD_STATUS_FAULT) {
+        if (resp == CMD_STATUS_UNHOMED) {
+          megaUnhomed = true;
+          return false;
+        }
+        if (isMegaFaultReply(resp)) {
           megaFaulted = true;
           return false;
         }
@@ -864,13 +1007,17 @@ BatchExecResult awaitMegaOpcodeWithHeartbeat(uint8_t targetOpcode, uint32_t time
   while (true) {
     uint32_t now = millis();
     if (now - lastPingMs >= HEARTBEAT_INTERVAL_MS) {
-      Serial1.write(CMD_HEARTBEAT_PING);
+      sendMegaCtrlCmd(CMD_HEARTBEAT_PING);
       lastPingMs = now;
     }
-    while (Serial1.available() > 0) {
-      uint8_t resp = (uint8_t)Serial1.read();
+    uint8_t resp = 0;
+    while (pollMegaCtrlReply(&resp)) {
       if (resp == targetOpcode) return EXEC_COMPLETE;
-      if (resp == CMD_RECOVERY_HALT || resp == CMD_HARD_FAULT || resp == CMD_STATUS_FAULT) {
+      if (resp == CMD_STATUS_UNHOMED) {
+        megaUnhomed = true;
+        return EXEC_FAULT_HALT;
+      }
+      if (isMegaFaultReply(resp)) {
         megaFaulted = true;
         return EXEC_FAULT_HALT;
       }
@@ -919,15 +1066,13 @@ bool captureAndSegmentWithRetry(
 }
 
 bool sendRearmToMega() {
-  Serial.println(F("[TEENSY] Sending explicit CMD_REARM_HOME (0xB4) to Mega..."));
-  while (Serial1.available() > 0) Serial1.read();
-  Serial1.write(CMD_REARM_HOME);
-  Serial1.flush();
+  Serial.println(F("[TEENSY] Sending explicit CRC16-framed CMD_REARM_HOME (0x5C/0xB4) to Mega..."));
+  sendMegaCtrlCmd(CMD_REARM_HOME, true);
   if (waitForMegaReady(MEGA_REARM_WAIT_MS)) {
     Serial.println(F("[TEENSY] Mega re-armed, homed, and READY."));
     return true;
   }
-  Serial.println(F("[TEENSY WARN] Mega did not reach READY after CMD_REARM_HOME (check E-stop/limits)."));
+  Serial.println(F("[TEENSY WARN] Mega did not reach READY after CMD_REARM_HOME (check 12V/E-stop/limits)."));
   return false;
 }
 
@@ -964,6 +1109,7 @@ bool pollOperatorRearmInput() {
 
 BatchExecResult runClosedLoopSortSession() {
   retryZoneCount = 0;
+  knownBoardCount = 0;
 
   // Scan #0: Unobstructed full-board scan while parked at (0, 0)
   // NEVER return EXEC_COMPLETE on camera capture / CRC failure!
@@ -971,21 +1117,28 @@ BatchExecResult runClosedLoopSortSession() {
     Serial.println(F("[TEENSY ERROR] Initial Scan #0 capture/CRC failed."));
     return EXEC_CAPTURE_FAULT;
   }
+  memcpy(knownBoardCaps, detectedCaps, capCount * sizeof(CapTarget));
+  knownBoardCount = capCount;
 
   CapTarget nextCap;
-  if (!selectNextCapClearanceAware(detectedCaps, detectedSafe, capCount, 0.0f, 0.0f, &nextCap)) {
+  if (!selectNextCapClearanceAware(
+        detectedCaps, detectedSafe, capCount,
+        knownBoardCaps, knownBoardCount, 0.0f, 0.0f, &nextCap)) {
     return EXEC_COMPLETE;
   }
 
   for (uint16_t cycle = 0; cycle < MAX_SESSION_CYCLES; cycle++) {
     if (!sendSingleTargetToMega(nextCap)) {
-      return megaFaulted ? EXEC_FAULT_HALT : EXEC_TIMEOUT;
+      return (megaFaulted || megaUnhomed) ? EXEC_FAULT_HALT : EXEC_TIMEOUT;
     }
 
     CapTarget lastTarget = nextCap;
     uint8_t binId = constrain(lastTarget.targetBinId, 1, 4);
     float binX = BIN_X_MM[binId];
     float binY = BIN_Y_MM[binId];
+    // Convert Mega machine-frame bin pose to board frame using TOOL_OFFSET (H5)
+    float binBoardX      = binX - TOOL_OFFSET_X_MM;
+    float occludedBoardY = binY - TOOL_OFFSET_Y_MM;
 
     uint32_t cycleStartMs = millis();
     MegaLinkFlags flags = { true, false, false, false, cycleStartMs };
@@ -998,21 +1151,33 @@ BatchExecResult runClosedLoopSortSession() {
     while (!flags.gotAwaitNext) {
       uint32_t now = millis();
       if (now - flags.lastPingMs >= HEARTBEAT_INTERVAL_MS) {
-        Serial1.write(CMD_HEARTBEAT_PING);
+        sendMegaCtrlCmd(CMD_HEARTBEAT_PING);
         flags.lastPingMs = now;
       }
-      while (Serial1.available() > 0) {
-        uint8_t resp = (uint8_t)Serial1.read();
+      uint8_t resp = 0;
+      while (pollMegaCtrlReply(&resp)) {
         if (resp == CMD_SCAN_WINDOW_OPEN && !scannedAtBin) {
           // Capture & stream fresh image in parallel with bin drop while heartbeating Mega!
           scannedAtBin = true;
-          if (captureAndSegmentWithRetry(true, binY, &flags, 2)) {
+          if (captureAndSegmentWithRetry(true, occludedBoardY, &flags, 2)) {
             retryEvaluated = updateRetryState(
-              &lastTarget, detectedCaps, capCount, true, binY, &retryTableExhausted
+              &lastTarget, detectedCaps, capCount, true, occludedBoardY, &retryTableExhausted
             );
+            uint8_t ghostCount = 0;
+            uint8_t obsCount = buildObstaclePoolWithGhosts(
+              detectedCaps, capCount, true, occludedBoardY, &lastTarget, obstaclePool, &ghostCount
+            );
+            memcpy(knownBoardCaps, obstaclePool, obsCount * sizeof(CapTarget));
+            knownBoardCount = obsCount;
+
+            uint8_t blockedSides = 0;
             hasCandidateNext = selectNextCapClearanceAware(
-              detectedCaps, detectedSafe, capCount, binX, binY, &candidateNext
+              detectedCaps, detectedSafe, capCount,
+              obstaclePool, obsCount, binBoardX, occludedBoardY, &candidateNext, &blockedSides
             );
+            if (hasCandidateNext && blockedSides >= 2 && ghostCount > 0) {
+              hasCandidateNext = false; // Park for clear-FOV scan to peel hidden outer caps first
+            }
           }
           if (flags.gotFault) return EXEC_FAULT_HALT;
           if (flags.gotAwaitNext) break;
@@ -1022,7 +1187,10 @@ BatchExecResult runClosedLoopSortSession() {
         } else if (resp == CMD_AWAIT_NEXT) {
           flags.gotAwaitNext = true;
           break;
-        } else if (resp == CMD_RECOVERY_HALT || resp == CMD_HARD_FAULT || resp == CMD_STATUS_FAULT) {
+        } else if (resp == CMD_STATUS_UNHOMED) {
+          megaUnhomed = true;
+          return EXEC_FAULT_HALT;
+        } else if (isMegaFaultReply(resp)) {
           megaFaulted = true;
           return EXEC_FAULT_HALT;
         }
@@ -1035,20 +1203,31 @@ BatchExecResult runClosedLoopSortSession() {
     }
 
     if (!scannedAtBin) {
-      if (captureAndSegmentWithRetry(true, binY, &flags, 2)) {
+      if (captureAndSegmentWithRetry(true, occludedBoardY, &flags, 2)) {
         retryEvaluated = updateRetryState(
-          &lastTarget, detectedCaps, capCount, true, binY, &retryTableExhausted
+          &lastTarget, detectedCaps, capCount, true, occludedBoardY, &retryTableExhausted
         );
+        uint8_t ghostCount = 0;
+        uint8_t obsCount = buildObstaclePoolWithGhosts(
+          detectedCaps, capCount, true, occludedBoardY, &lastTarget, obstaclePool, &ghostCount
+        );
+        memcpy(knownBoardCaps, obstaclePool, obsCount * sizeof(CapTarget));
+        knownBoardCount = obsCount;
+
+        uint8_t blockedSides = 0;
         hasCandidateNext = selectNextCapClearanceAware(
-          detectedCaps, detectedSafe, capCount, binX, binY, &candidateNext
+          detectedCaps, detectedSafe, capCount,
+          obstaclePool, obsCount, binBoardX, occludedBoardY, &candidateNext, &blockedSides
         );
+        if (hasCandidateNext && blockedSides >= 2 && ghostCount > 0) {
+          hasCandidateNext = false;
+        }
       }
       if (flags.gotFault) return EXEC_FAULT_HALT;
     }
 
     if (retryTableExhausted) {
-      Serial1.write(CMD_FINISH_SESSION);
-      Serial1.flush();
+      sendMegaCtrlCmd(CMD_FINISH_SESSION);
       awaitMegaOpcodeWithHeartbeat(CMD_BATCH_COMPLETE, MAX_SINGLE_CAP_MS);
       return EXEC_FAULT_HALT;
     }
@@ -1058,9 +1237,8 @@ BatchExecResult runClosedLoopSortSession() {
       continue;
     }
 
-    // 0 graspable caps visible outside bridge occlusion band -> clear-FOV verification park
-    Serial1.write(CMD_PARK_FOR_SCAN);
-    Serial1.flush();
+    // 0 clear graspable caps outside bridge occlusion band -> clear-FOV verification park
+    sendMegaCtrlCmd(CMD_PARK_FOR_SCAN);
     BatchExecResult parkRes = awaitMegaOpcodeWithHeartbeat(CMD_AWAIT_NEXT, MAX_SINGLE_CAP_MS);
     if (parkRes != EXEC_COMPLETE) return parkRes;
 
@@ -1070,33 +1248,33 @@ BatchExecResult runClosedLoopSortSession() {
       if (!retryEvaluated) {
         updateRetryState(&lastTarget, detectedCaps, capCount, false, 0.0f, &retryTableExhausted);
         if (retryTableExhausted) {
-          Serial1.write(CMD_FINISH_SESSION);
-          Serial1.flush();
+          sendMegaCtrlCmd(CMD_FINISH_SESSION);
           awaitMegaOpcodeWithHeartbeat(CMD_BATCH_COMPLETE, MAX_SINGLE_CAP_MS);
           return EXEC_FAULT_HALT;
         }
       }
-      if (selectNextCapClearanceAware(detectedCaps, detectedSafe, capCount, 0.0f, 0.0f, &nextCap)) {
+      memcpy(knownBoardCaps, detectedCaps, capCount * sizeof(CapTarget));
+      knownBoardCount = capCount;
+      if (selectNextCapClearanceAware(
+            detectedCaps, detectedSafe, capCount,
+            knownBoardCaps, knownBoardCount, 0.0f, 0.0f, &nextCap)) {
         continue;
       }
     } else {
       if (verifyFlags.gotFault) return EXEC_FAULT_HALT;
       // Clear-FOV verification capture failed: park Mega cleanly, but report EXEC_CAPTURE_FAULT!
       Serial.println(F("[TEENSY ERROR] Clear-FOV verification capture failed; parking safely with fault status."));
-      Serial1.write(CMD_FINISH_SESSION);
-      Serial1.flush();
+      sendMegaCtrlCmd(CMD_FINISH_SESSION);
       awaitMegaOpcodeWithHeartbeat(CMD_BATCH_COMPLETE, MAX_SINGLE_CAP_MS);
       return EXEC_CAPTURE_FAULT;
     }
 
     // Verified empty -> finish cleanly and return Mega to STATE_IDLE
-    Serial1.write(CMD_FINISH_SESSION);
-    Serial1.flush();
+    sendMegaCtrlCmd(CMD_FINISH_SESSION);
     return awaitMegaOpcodeWithHeartbeat(CMD_BATCH_COMPLETE, MAX_SINGLE_CAP_MS);
   }
 
-  Serial1.write(CMD_FINISH_SESSION);
-  Serial1.flush();
+  sendMegaCtrlCmd(CMD_FINISH_SESSION);
   return awaitMegaOpcodeWithHeartbeat(CMD_BATCH_COMPLETE, MAX_SINGLE_CAP_MS);
 }
 
@@ -1111,16 +1289,18 @@ void setup() {
 #endif
 
   homographyOk = computeHomography4Pt(BOARD_FIDUCIALS_PX, BOARD_FIDUCIALS_MM, H);
-  if (!homographyOk) {
+  if (homographyOk) {
+    updateOpticalCenterBoardMm();
+  } else {
     Serial.println(F("[TEENSY ERROR] Fiducial homography invalid or singular; motion inhibited."));
   }
 #if !V1_CALIBRATION_VERIFIED
   Serial.println(F("[TEENSY FAIL-CLOSED] V1_CALIBRATION_VERIFIED == 0."));
-  Serial.println(F("Measure 4 board fiducial corners, update BOARD_FIDUCIALS_PX, and set V1_CALIBRATION_VERIFIED 1."));
+  Serial.println(F("Measure 4 board fiducial corners, CAMERA_HEIGHT_MM, and TOOL_OFFSET_X/Y_MM, then set V1_CALIBRATION_VERIFIED 1."));
 #endif
 
-  Serial.println(F("[TEENSY] Waiting for Mega CMD_STATUS_READY handshake..."));
-  waitForMegaReady(0); // Wait indefinitely for Mega homing completion or fault report
+  Serial.println(F("[TEENSY] Querying Mega framed status (Mega boots safe in STATE_UNHOMED; send 'REARM' after 12V ON)..."));
+  waitForMegaReady(2000);
 }
 
 void loop() {
@@ -1129,9 +1309,9 @@ void loop() {
   return;
 #endif
 
-  if (!homographyOk || megaFaulted) {
+  if (!homographyOk || megaFaulted || megaUnhomed) {
     // Allow explicit operator re-arm via USB Serial ("REARM") or optional physical button
-    if (homographyOk && megaFaulted && pollOperatorRearmInput()) {
+    if (homographyOk && (megaFaulted || megaUnhomed) && pollOperatorRearmInput()) {
       sendRearmToMega();
       delay(200);
       return;

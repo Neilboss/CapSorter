@@ -345,20 +345,20 @@
               <tr>
                 <td class="font-bold text-white">Sorting Loop &amp; Workspace</td>
                 <td class="font-mono text-xs">Continuous 300×300 mm • Bin-Side Re-Scan (heartbeat-safe 1.67 s stream) + Chamfer split</td>
-                <td class="font-mono text-xs text-emerald-400">Continuous 300×300 mm • Pipelined Bin-Side Re-Scan (~45 ms during 800 ms drop) + Distance-Transform split</td>
+                <td class="font-mono text-xs text-emerald-400">Continuous 300×300 mm • Pipelined Bin-Side Re-Scan (~45 ms* est. during 800 ms drop) + Distance-Transform &amp; Occlusion Ghosts</td>
                 <td>Zero added cycle delay per re-scan; handles bumped &amp; touching caps</td>
               </tr>
               <tr>
                 <td class="font-bold text-white">Local HMI Display</td>
                 <td class="font-mono text-xs text-slate-400">Headless (USB serial debug console)</td>
                 <td class="font-mono text-xs text-cyan-300">3.5" SPI Touch LCD V3.0 (480×320 Native RGB565 HUD on OS Lite)</td>
-                <td>Live cap map, animated gantry/gripper &amp; touch Re-Arm</td>
+                <td>5 fps dirty-throttled live cap map, animated gantry/gripper &amp; 2-tap touch Re-Arm</td>
               </tr>
               <tr>
                 <td class="font-bold text-white">Mega 2560 Link &amp; Logic Rail</td>
                 <td class="font-mono text-xs">Teensy TX1/RX1 ⇄ 3.3V/5V Shifter ⇄ Mega Serial1 (Branch C 5V/3A Buck)</td>
-                <td class="font-mono text-xs">5V Powerbank → Pi OTG → USB-A-to-USB-B → Mega USB-B Serial (No Shifter)</td>
-                <td>Leaves GPIO 1–26 free for 3.5" LCD; removes V2 Level Shifter &amp; Branch C Buck; shared <code class="text-cyan-300">packet_protocol.h</code></td>
+                <td class="font-mono text-xs">Always-On 12V→5.1V/3A Buck (Branch C, 2A Fuse) → Pi PWR IN → OTG → Mega USB-B (No Shifter)</td>
+                <td>Leaves GPIO 1–26 free for 3.5" LCD; removes V1 Level Shifter &amp; USB powerbank faults; 5B <code class="text-cyan-300">0x5C/0x5D</code> CRC16 control frames</td>
               </tr>
             </tbody>
           </table>

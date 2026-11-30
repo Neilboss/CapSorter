@@ -36,31 +36,36 @@ except ImportError:
     HAS_PICAMERA2 = False
 
 # Protocol Constants (must match firmware/common/packet_protocol.h identically)
-MAX_BATCH_CAPS        = 100
-PROTOCOL_MAGIC_BYTE   = 0x5A
-PROTOCOL_SINGLE_MAGIC = 0x5B
-CMD_BATCH_ACK         = 0xA1
-CMD_BATCH_NACK        = 0xA2
-CMD_BATCH_COMPLETE    = 0xA3
-CMD_CAP_PROGRESS      = 0xA4
-CMD_SCAN_WINDOW_OPEN  = 0xA5
-CMD_AWAIT_NEXT        = 0xA6
-CMD_QUERY_STATUS      = 0xB0
-CMD_STATUS_READY      = 0xB1
-CMD_STATUS_BUSY       = 0xB2
-CMD_STATUS_FAULT      = 0xB3
-CMD_REARM_HOME        = 0xB4
-CMD_PARK_FOR_SCAN     = 0xB5
-CMD_FINISH_SESSION    = 0xB6
-CMD_HEARTBEAT_PING    = 0xF0
-CMD_RECOVERY_HALT     = 0xEE
-CMD_HARD_FAULT        = 0xEF
+MAX_BATCH_CAPS          = 100
+PROTOCOL_MAGIC_BYTE     = 0x5A
+PROTOCOL_SINGLE_MAGIC   = 0x5B
+PROTOCOL_CTRL_H2M_MAGIC = 0x5C
+PROTOCOL_CTRL_M2H_MAGIC = 0x5D
+CMD_BATCH_ACK           = 0xA1
+CMD_BATCH_NACK          = 0xA2
+CMD_BATCH_COMPLETE      = 0xA3
+CMD_CAP_PROGRESS        = 0xA4
+CMD_SCAN_WINDOW_OPEN    = 0xA5
+CMD_AWAIT_NEXT          = 0xA6
+CMD_QUERY_STATUS        = 0xB0
+CMD_STATUS_READY        = 0xB1
+CMD_STATUS_BUSY         = 0xB2
+CMD_STATUS_FAULT        = 0xB3
+CMD_REARM_HOME          = 0xB4
+CMD_PARK_FOR_SCAN       = 0xB5
+CMD_FINISH_SESSION      = 0xB6
+CMD_STATUS_UNHOMED      = 0xB7
+CMD_STATUS_UNCONFIGURED = 0xB8
+CMD_HEARTBEAT_PING      = 0xF0
+CMD_RECOVERY_HALT       = 0xEE
+CMD_HARD_FAULT          = 0xEF
 
 COLOR_RED, COLOR_YELLOW, COLOR_GREEN, COLOR_BLUE = 1, 2, 3, 4
 
-# Continuous 300x300 mm Open Flat Plywood Workspace & Gripper Geometry (verify on bench)
+# Continuous 300x300 mm Open Flat Sorting Workspace & Gripper Geometry (verify on bench)
 BOARD_SIZE_MM             = 300.0
 CAP_RADIUS_MM             = 15.0   # Nominal beverage cap radius (28-32 mm diameter)
+CAP_RADIUS_MAX_MM         = 16.0   # Worst-case Ø32 mm bottle cap radius for jaw clearance checks
 MIN_CAP_SEPARATION_MM     = 22.0   # Distinguishes touching 28 mm caps while merging split blobs
 SAFE_PICK_MIN_X_MM        = 18.0   # Keeps cap rim on plate & carriage clear of X-home switch
 SAFE_PICK_MAX_X_MM        = 282.0
@@ -72,7 +77,7 @@ GRIPPER_JAW_AXIS          = "X"
 JAW_INNER_HALF_MM         = 18.0   # Open jaw inner gap = 36 mm (+/-18 mm from center)
 JAW_OUTER_HALF_MM         = 26.0   # Outer jaw finger face reaches +/-26 mm along jaw axis
 JAW_WIDTH_HALF_MM         = 10.0   # Finger pad half-width perpendicular to jaw axis
-JAW_CLEARANCE_PAD_MM      = 1.5    # Extra safety margin around neighboring cap rims
+JAW_CLEARANCE_PAD_MM      = 1.5    # Extra safety margin around neighboring cap rims (r_check = 17.5 mm)
 
 # Overhead Camera Bridge Occlusion & Closed-Loop Retry Protection
 BRIDGE_OCCLUSION_HALF_MM  = 35.0   # Masked horizontal Y strip when bridge sits at BIN_Y (0 disables)
@@ -82,6 +87,7 @@ MAX_SESSION_CYCLES        = 200    # Hard safety bound on closed-loop pick cycle
 
 # Supervision Timeouts (dynamic batch ceiling + per-cap stall timer + guarded vision heartbeat)
 HEARTBEAT_INTERVAL_S     = 0.25
+RX_POLL_INTERVAL_S       = 0.015 # Decoupled 15 ms RX polling for low-latency 0xA5 / 0xA6 response
 READY_POLL_INTERVAL_S    = 0.5
 MAX_SINGLE_CAP_S         = 25.0  # Reset whenever Mega emits CMD_CAP_PROGRESS / CMD_AWAIT_NEXT
 PER_CAP_BUDGET_S         = 18.0  # Worst-case cap cycle + margin
@@ -167,7 +173,7 @@ class _GuardedHeartbeatSupervisor:
                 self._stop_evt.set()
                 return
             try:
-                self.controller._uart_write(bytes([CMD_HEARTBEAT_PING]))
+                self.controller._send_ctrl_cmd(CMD_HEARTBEAT_PING)
                 self.pings_sent += 1
             except SERIAL_EXCEPTIONS:
                 self.link_lost = True
@@ -271,15 +277,38 @@ def crc16_ccitt(data: bytes) -> int:
     return crc
 
 
+def pack_ctrl_frame(opcode: int, seq: int = 0, magic: int = PROTOCOL_CTRL_H2M_MAGIC) -> bytes:
+    """
+    Packs a 5-byte CRC16-CCITT bidirectional control frame:
+      [magic (0x5C H->M or 0x5D M->H)][opcode][seq][crc16_lo][crc16_hi]
+    """
+    hdr = struct.pack("<BBB", magic & 0xFF, opcode & 0xFF, seq & 0xFF)
+    return hdr + struct.pack("<H", crc16_ccitt(hdr))
+
+
+def unpack_ctrl_frame(frame: bytes, expected_magic: int = PROTOCOL_CTRL_M2H_MAGIC):
+    """
+    Validates a 5-byte CRC16-CCITT control frame and returns (opcode, seq),
+    or None if magic/length/CRC16 fails.
+    """
+    if len(frame) != 5 or frame[0] != (expected_magic & 0xFF):
+        return None
+    expected_crc = struct.unpack_from("<H", frame, 3)[0]
+    if crc16_ccitt(frame[:3]) != expected_crc:
+        return None
+    return (frame[1], frame[2])
+
+
 def load_and_validate_calibration(
     calib_file: str,
     expected_camera_type: str,
     expected_size: tuple,
+    allow_zero_parallax: bool = False,
 ) -> dict:
     """
     Fail-closed calibration loader. Refuses missing files, uncalibrated placeholders,
     mismatched camera types (e.g. CSI calibration on USB webcam), resolution mismatches,
-    or malformed/non-finite matrices.
+    malformed/non-finite matrices, or missing parallax height configuration.
     """
     if not calib_file or not os.path.isfile(calib_file):
         raise CalibrationError(
@@ -350,8 +379,28 @@ def load_and_validate_calibration(
         float(np.asarray(cal["cap_height_mm"]).item())
         if "cap_height_mm" in cal.files else 13.0
     )
-    if not (math.isfinite(camera_height_mm) and math.isfinite(cap_height_mm)):
-        raise CalibrationError(f"Non-finite parallax heights in '{calib_file}'.")
+    tool_offset_x_mm = (
+        float(np.asarray(cal["tool_offset_x_mm"]).item())
+        if "tool_offset_x_mm" in cal.files else 0.0
+    )
+    tool_offset_y_mm = (
+        float(np.asarray(cal["tool_offset_y_mm"]).item())
+        if "tool_offset_y_mm" in cal.files else 0.0
+    )
+    if not (
+        math.isfinite(camera_height_mm)
+        and math.isfinite(cap_height_mm)
+        and math.isfinite(tool_offset_x_mm)
+        and math.isfinite(tool_offset_y_mm)
+    ):
+        raise CalibrationError(f"Non-finite parallax heights or tool offsets in '{calib_file}'.")
+
+    if not allow_zero_parallax and not (camera_height_mm > cap_height_mm > 0.0):
+        raise CalibrationError(
+            f"Parallax configuration invalid in '{calib_file}': "
+            f"camera_height_mm ({camera_height_mm:.1f}) must exceed cap_height_mm ({cap_height_mm:.1f}) > 0. "
+            "Re-run fisheye_calibrate.py with measured --camera-height-mm (e.g. 250-380 mm)."
+        )
 
     return {
         "K": K,
@@ -362,6 +411,8 @@ def load_and_validate_calibration(
         "image_size": cal_size,
         "camera_height_mm": camera_height_mm,
         "cap_height_mm": cap_height_mm,
+        "tool_offset_x_mm": tool_offset_x_mm,
+        "tool_offset_y_mm": tool_offset_y_mm,
     }
 
 
@@ -387,7 +438,11 @@ class PiZeroVisionController:
         jaw_axis: str = GRIPPER_JAW_AXIS,
         camera_height_mm: float = None,
         cap_height_mm: float = None,
+        tool_offset_x_mm: float = None,
+        tool_offset_y_mm: float = None,
+        allow_zero_parallax: bool = False,
         state_callback=None,
+        hud_suspend_callback=None,
     ):
         self.width = int(width)
         self.height = int(height)
@@ -395,6 +450,7 @@ class PiZeroVisionController:
         self.serial_port_spec = serial_port
         self.resolved_serial_port = resolve_serial_port(serial_port)
         self.state_callback = state_callback
+        self.hud_suspend_callback = hud_suspend_callback
         self.paused = False
         self.bridge_occlusion_half_mm = max(0.0, float(bridge_occlusion_half_mm))
         self.jaw_axis = str(jaw_axis).upper()
@@ -415,10 +471,12 @@ class PiZeroVisionController:
         resolved_calib = calib_file or DEFAULT_CALIB_PATHS[self.camera_type]
 
         # Fail-closed calibration check (NO silent fallback to hard-coded matrices)
+        defer_parallax_check = (camera_height_mm is not None) or (cap_height_mm is not None)
         cal = load_and_validate_calibration(
             calib_file=resolved_calib,
             expected_camera_type=self.camera_type,
             expected_size=(self.width, self.height),
+            allow_zero_parallax=bool(allow_zero_parallax or defer_parallax_check),
         )
         self.K = cal["K"]
         self.D = cal["D"]
@@ -431,6 +489,19 @@ class PiZeroVisionController:
         self.cap_height_mm = (
             float(cap_height_mm) if cap_height_mm is not None else cal["cap_height_mm"]
         )
+        self.tool_offset_x_mm = (
+            float(tool_offset_x_mm) if tool_offset_x_mm is not None else cal["tool_offset_x_mm"]
+        )
+        self.tool_offset_y_mm = (
+            float(tool_offset_y_mm) if tool_offset_y_mm is not None else cal["tool_offset_y_mm"]
+        )
+        if not (math.isfinite(self.tool_offset_x_mm) and math.isfinite(self.tool_offset_y_mm)):
+            raise CalibrationError("tool_offset_x_mm and tool_offset_y_mm must be finite numbers.")
+        if not allow_zero_parallax and not (self.camera_height_mm > self.cap_height_mm > 0.0):
+            raise CalibrationError(
+                f"Parallax configuration invalid: camera_height_mm ({self.camera_height_mm:.1f}) "
+                f"must exceed cap_height_mm ({self.cap_height_mm:.1f}) > 0."
+            )
 
         # Derive scale (px/mm) and camera optical center on the board for parallax & Watershed splitting
         self.px_per_mm = self._estimate_px_per_mm()
@@ -451,7 +522,12 @@ class PiZeroVisionController:
 
         self.uart = None
         self._uart_lock = threading.Lock()
+        self._tx_seq = 0
+        self._rx_buf = bytearray()
+        self.last_mega_status = None
         self._last_pick_missed = False
+        self._session_retry_records = []
+        self._session_quarantined_zones = []
         self.picam2 = None
         self.usb_cam = None
 
@@ -682,11 +758,12 @@ class PiZeroVisionController:
     def count_jaw_collisions(self, target_cap: dict, all_caps: list) -> tuple:
         """
         Evaluates how many sides (0, 1, or 2) of the descending open parallel gripper
-        jaws collide with neighboring caps along `self.jaw_axis`.
+        jaws collide with neighboring caps along `self.jaw_axis`, using worst-case
+        Ø32 mm cap radius (CAP_RADIUS_MAX_MM + JAW_CLEARANCE_PAD_MM = 17.5 mm).
         Returns (blocked_sides, min_neighbor_dist_mm).
         """
         tx, ty = target_cap["boardX_mm"], target_cap["boardY_mm"]
-        r_check = CAP_RADIUS_MM + JAW_CLEARANCE_PAD_MM
+        r_check = CAP_RADIUS_MAX_MM + JAW_CLEARANCE_PAD_MM
         neg_blocked = False
         pos_blocked = False
         min_dist = 1e9
@@ -730,28 +807,72 @@ class PiZeroVisionController:
 
         return (int(neg_blocked) + int(pos_blocked), min_dist)
 
+    def build_occluded_obstacle_ghosts(
+        self,
+        prev_caps: list,
+        occluded_y_mm: float,
+        exclude_target: dict = None,
+    ) -> list:
+        """
+        Persists previously observed caps currently hidden beneath the Y-bridge
+        occlusion strip as non-pickable obstacle ghosts so caps adjacent to the
+        band boundary are never blindly picked into hidden neighbors (H5).
+        """
+        if (
+            occluded_y_mm is None
+            or self.bridge_occlusion_half_mm <= 0.0
+            or not prev_caps
+        ):
+            return []
+        ghosts = []
+        for c in prev_caps:
+            if abs(c["boardY_mm"] - occluded_y_mm) > self.bridge_occlusion_half_mm:
+                continue
+            if (
+                exclude_target is not None
+                and c["color"] == exclude_target["color"]
+                and math.hypot(
+                    c["boardX_mm"] - exclude_target["boardX_mm"],
+                    c["boardY_mm"] - exclude_target["boardY_mm"],
+                ) <= MISSED_PICK_RADIUS_MM
+            ):
+                continue
+            g = dict(c)
+            g["in_safe_bounds"] = False
+            g["occluded_obstacle"] = True
+            ghosts.append(g)
+        return ghosts
+
+    def clear_quarantine(self):
+        """Resets persistent session retry & quarantine records (on COMPLETE or operator RE-ARM)."""
+        self._session_retry_records.clear()
+        self._session_quarantined_zones.clear()
+
     def select_next_cap(
         self,
         detected_caps: list,
         cur_xy: tuple = (0.0, 0.0),
         retry_records: list = None,
         quarantined_zones: list = None,
+        obstacle_caps: list = None,
     ):
         """
         Clearance-first / outermost-first pick selector:
-          1. Excludes caps outside safe mechanical reach (`in_safe_bounds == False`)
-             and quarantined unpickable spots, while STILL checking them as obstacles.
+          1. Excludes caps outside safe mechanical reach (`in_safe_bounds == False`),
+             occluded obstacle ghosts, and quarantined unpickable spots, while STILL
+             checking all visible + occluded caps as physical obstacles.
           2. Priority order: (retry_penalty, blocked_sides, travel_dist, -min_neighbor_dist).
              Picks completely clear caps first, peels clusters from outside in, and
              minimizes Cartesian travel from the current bin.
         """
         retry_records = retry_records or []
         quarantined_zones = quarantined_zones or []
+        all_obstacles = obstacle_caps if obstacle_caps is not None else detected_caps
         cur_x, cur_y = float(cur_xy[0]), float(cur_xy[1])
 
         scored = []
         for cap in detected_caps:
-            if not cap.get("in_safe_bounds", True):
+            if cap.get("occluded_obstacle", False) or not cap.get("in_safe_bounds", True):
                 continue
             cx, cy, col = cap["boardX_mm"], cap["boardY_mm"], cap["color"]
             if any(
@@ -766,7 +887,7 @@ class PiZeroVisionController:
                 for r in retry_records
             ) else 0
 
-            blocked_sides, min_neighbor = self.count_jaw_collisions(cap, detected_caps)
+            blocked_sides, min_neighbor = self.count_jaw_collisions(cap, all_obstacles)
             travel = math.hypot(cx - cur_x, cy - cur_y)
             scored.append(((retry_penalty, blocked_sides, travel, -min_neighbor), blocked_sides, cap))
 
@@ -899,6 +1020,7 @@ class PiZeroVisionController:
 
     def _close_serial(self):
         with self._uart_lock:
+            self._rx_buf.clear()
             if self.uart is not None:
                 try:
                     if hasattr(self.uart, "close"):
@@ -914,10 +1036,79 @@ class PiZeroVisionController:
             self.uart.write(data)
             self.uart.flush()
 
+    def _send_ctrl_cmd(self, opcode: int, reset_rx: bool = False):
+        """Sends a 5-byte CRC16-CCITT Host->Mega control frame (0x5C)."""
+        with self._uart_lock:
+            if self.uart is None:
+                raise OSError("Serial port closed")
+            if reset_rx:
+                self._rx_buf.clear()
+                self.uart.reset_input_buffer()
+            self._tx_seq = (self._tx_seq + 1) & 0xFF
+            frame = pack_ctrl_frame(opcode, self._tx_seq, PROTOCOL_CTRL_H2M_MAGIC)
+            self.uart.write(frame)
+            self.uart.flush()
+
+    def _pop_one_rx_reply_locked(self):
+        """Extracts at most one CRC16-verified 5B Mega->Host (0x5D) reply from self._rx_buf."""
+        while self._rx_buf:
+            if self._rx_buf[0] != PROTOCOL_CTRL_M2H_MAGIC:
+                del self._rx_buf[0]
+                continue
+            if len(self._rx_buf) < 5:
+                return None
+            parsed = unpack_ctrl_frame(bytes(self._rx_buf[:5]), PROTOCOL_CTRL_M2H_MAGIC)
+            if parsed is None:
+                # Corrupted frame / bit flip -> shift 1 byte to resync
+                del self._rx_buf[0]
+                continue
+            del self._rx_buf[:5]
+            return parsed[0]
+        return None
+
+    def _drain_ctrl_replies(self) -> list:
+        """Non-blocking read & CRC16 validation of all pending 5B Mega->Host (0x5D) replies."""
+        with self._uart_lock:
+            if self.uart is None:
+                return []
+            avail = self.uart.in_waiting
+            if avail > 0:
+                chunk = self.uart.read(avail)
+                if chunk:
+                    self._rx_buf.extend(chunk)
+            replies = []
+            while True:
+                op = self._pop_one_rx_reply_locked()
+                if op is None:
+                    break
+                replies.append(op)
+            return replies
+
+    def _read_one_ctrl_reply(self, max_reads: int = 8):
+        """Reads at most one CRC16-verified 5B Mega->Host (0x5D) reply without consuming later frames."""
+        with self._uart_lock:
+            if self.uart is None:
+                raise OSError("Serial port closed")
+            op = self._pop_one_rx_reply_locked()
+            if op is not None:
+                return op
+            for _ in range(max_reads):
+                need = max(1, 5 - len(self._rx_buf))
+                chunk = self.uart.read(need)
+                if not chunk:
+                    return None
+                self._rx_buf.extend(chunk)
+                op = self._pop_one_rx_reply_locked()
+                if op is not None:
+                    return op
+            return None
+
     def reconnect_serial(self) -> bool:
         """
         (Re-)opens the direct Arduino Mega USB-B serial connection
         (Micro-USB OTG -> USB-A-to-USB-B) at 115,200 baud with DTR/RTS suppressed.
+        Note: Linux cdc_acm may still assert DTR on initial open(); Mega's STATE_UNHOMED
+        safe boot guarantees zero motor actuation on reset until explicit framed RE-ARM.
         """
         if not HAS_PYSERIAL:
             return False
@@ -927,6 +1118,7 @@ class PiZeroVisionController:
             new_uart = open_serial_no_dtr(self.resolved_serial_port, baudrate=115200, timeout=0.5)
             with self._uart_lock:
                 self.uart = new_uart
+                self._rx_buf.clear()
             self._emit_hud("SERIAL_OPEN", {"serial_port": self.resolved_serial_port, "link_status": "WAIT_MEGA"})
             return True
         except SERIAL_EXCEPTIONS as exc:
@@ -936,14 +1128,10 @@ class PiZeroVisionController:
             return False
 
     def send_rearm_home(self) -> bool:
-        """Sends explicit CMD_REARM_HOME (0xB4) triggered by operator touch button."""
+        """Sends explicit CRC16-framed CMD_REARM_HOME (0x5C/0xB4) triggered by operator confirmation."""
         try:
-            with self._uart_lock:
-                if self.uart is None:
-                    raise OSError("Serial port closed")
-                self.uart.reset_input_buffer()
-                self.uart.write(bytes([CMD_REARM_HOME]))
-                self.uart.flush()
+            self._send_ctrl_cmd(CMD_REARM_HOME, reset_rx=True)
+            self.clear_quarantine()
             self._emit_hud("REARMING", {})
             return True
         except SERIAL_EXCEPTIONS:
@@ -966,8 +1154,8 @@ class PiZeroVisionController:
         sleep_fn=time.sleep,
     ) -> bool:
         """
-        Explicit READY/BUSY/FAULT startup handshake. Never transmits motion data
-        until Mega reports CMD_STATUS_READY after homing finishes.
+        Explicit CRC16-framed READY/UNHOMED/UNCONFIGURED/BUSY/FAULT startup handshake.
+        Never transmits motion data until Mega reports framed CMD_STATUS_READY (0xB1).
         """
         if self.uart is None:
             return False
@@ -978,23 +1166,33 @@ class PiZeroVisionController:
             while timeout_s is None or (clock() - start_t < timeout_s):
                 now = clock()
                 if now - last_poll_t >= poll_interval_s:
-                    with self._uart_lock:
-                        if self.uart is None:
-                            raise OSError("Serial port closed")
-                        self.uart.reset_input_buffer()
-                        self.uart.write(bytes([CMD_QUERY_STATUS]))
-                        self.uart.flush()
+                    self._send_ctrl_cmd(CMD_QUERY_STATUS, reset_rx=True)
                     last_poll_t = now
 
-                while self.uart is not None and self.uart.in_waiting > 0:
-                    with self._uart_lock:
-                        resp_b = self.uart.read(1) if self.uart is not None else b""
-                    if not resp_b:
-                        break
-                    resp = resp_b[0]
+                for resp in self._drain_ctrl_replies():
+                    self.last_mega_status = resp
                     if resp == CMD_STATUS_READY:
                         self._emit_hud("READY", {"serial_port": self.resolved_serial_port})
                         return True
+                    if resp == CMD_STATUS_UNHOMED:
+                        print(
+                            "[SAFE BOOT] Mega is in STATE_UNHOMED (actuators disabled). "
+                            "Verify 12V SMPS ON & clear workspace, then confirm RE-ARM & HOME.",
+                            file=sys.stderr,
+                        )
+                        self._emit_hud(
+                            "UNHOMED",
+                            {"serial_port": self.resolved_serial_port, "reason": "12V ON -> 2x TAP RE-ARM"},
+                        )
+                        return False
+                    if resp == CMD_STATUS_UNCONFIGURED:
+                        print(
+                            "[CONFIG FAULT] Mega compiled with MEGA_CALIBRATION_VERIFIED=0. "
+                            "Complete Stages 2-3 calibration and re-flash Mega before enabling motion.",
+                            file=sys.stderr,
+                        )
+                        self._emit_hud("FAULT", {"reason": "MEGA CAL_VERIFIED=0"})
+                        return False
                     if resp in (CMD_STATUS_FAULT, CMD_HARD_FAULT, CMD_RECOVERY_HALT):
                         print(
                             f"[FAULT] Mega reported status 0x{resp:02X}; "
@@ -1005,7 +1203,7 @@ class PiZeroVisionController:
                         return False
                     # CMD_STATUS_BUSY: keep polling until Mega finishes homing
 
-                sleep_fn(0.02)
+                sleep_fn(0.015)
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Serial link error during READY poll: {exc}", file=sys.stderr)
             self._close_serial()
@@ -1020,15 +1218,18 @@ class PiZeroVisionController:
                 with self._uart_lock:
                     if self.uart is None:
                         raise OSError("Serial port closed")
+                    self._rx_buf.clear()
                     self.uart.reset_input_buffer()
                     self.uart.write(packet)
                     self.uart.flush()
-                ack = self.uart.read(1)
-                if ack:
-                    code = ack[0]
+                code = self._read_one_ctrl_reply()
+                if code is not None:
                     if code == CMD_BATCH_ACK:
                         return "ACK"
-                    if code in (CMD_HARD_FAULT, CMD_RECOVERY_HALT, CMD_STATUS_FAULT):
+                    if code in (
+                        CMD_HARD_FAULT, CMD_RECOVERY_HALT, CMD_STATUS_FAULT,
+                        CMD_STATUS_UNHOMED, CMD_STATUS_UNCONFIGURED,
+                    ):
                         return "FAULT"
                 sleep_fn(0.05)
         except SERIAL_EXCEPTIONS as exc:
@@ -1043,26 +1244,41 @@ class PiZeroVisionController:
         timeout_s: float = MAX_SINGLE_CAP_S,
         clock=time.monotonic,
         sleep_fn=time.sleep,
+        hb_sup=None,
+        max_vision_stall_s: float = MAX_VISION_STAGE_STALL_S,
+        heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
+        poll_interval_s: float = RX_POLL_INTERVAL_S,
     ) -> str:
         start_t = clock()
+        last_hb_t = -1e9
+        poll_step = min(max(0.002, float(poll_interval_s)), max(0.01, float(heartbeat_interval_s)))
         try:
             while True:
-                self._uart_write(bytes([CMD_HEARTBEAT_PING]))
-                sleep_fn(HEARTBEAT_INTERVAL_S)
+                now = clock()
+                if hb_sup is not None:
+                    # Incremental liveness refresh (<= 1.5 s) rather than a 25 s blind ticket (M3)
+                    hb_sup.refresh_liveness(min(float(max_vision_stall_s), 1.5))
+                    if hb_sup.link_lost:
+                        return "LINK_LOST"
+                    if hb_sup.vision_stalled:
+                        return "VISION_STALL"
+                elif now - last_hb_t >= heartbeat_interval_s:
+                    self._send_ctrl_cmd(CMD_HEARTBEAT_PING)
+                    last_hb_t = now
 
-                while self.uart is not None and self.uart.in_waiting > 0:
-                    with self._uart_lock:
-                        resp_b = self.uart.read(1) if self.uart is not None else b""
-                    if not resp_b:
-                        break
-                    resp = resp_b[0]
+                for resp in self._drain_ctrl_replies():
                     if resp == target_opcode:
                         return "OK"
-                    if resp in (CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT):
+                    if resp in (
+                        CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT,
+                        CMD_STATUS_UNHOMED, CMD_STATUS_UNCONFIGURED,
+                    ):
                         return "FAULT"
 
                 if clock() - start_t > timeout_s:
                     return "TIMEOUT"
+
+                sleep_fn(poll_step)
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Mega USB disconnect awaiting 0x{target_opcode:02X}: {exc}", file=sys.stderr)
             self._close_serial()
@@ -1077,18 +1293,20 @@ class PiZeroVisionController:
         enable_bg_heartbeat: bool = None,
         max_vision_stall_s: float = MAX_VISION_STAGE_STALL_S,
         heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
+        rx_poll_interval_s: float = RX_POLL_INTERVAL_S,
     ) -> dict:
         """
         Executes a full closed-loop sorting session:
           1. Captures Scan #0 at unobstructed (0, 0).
-          2. Sends one clearance-ranked CapTarget at a time via CMD_PICK_SINGLE (0x5B).
-          3. On Mega CMD_SCAN_WINDOW_OPEN (0xA5) at the color bin, captures & analyzes
+          2. Sends one clearance-ranked CapTarget at a time via PROTOCOL_SINGLE_MAGIC (0x5B).
+          3. On Mega framed CMD_SCAN_WINDOW_OPEN (0xA5) at the color bin, captures & analyzes
              the fresh board IN PARALLEL with the bin drop while a guarded background
              heartbeat thread maintains Mega's 1.2 s UART watchdog (stopping automatically
-             if vision stalls beyond max_vision_stall_s).
-          4. On CMD_AWAIT_NEXT (0xA6), immediately dispatches the next cap from the bin,
-             or executes CMD_PARK_FOR_SCAN (0xB5) for an unobstructed clear-FOV check
-             before terminating cleanly with CMD_FINISH_SESSION (0xB6).
+             if vision stalls beyond max_vision_stall_s). Previously observed caps inside the
+             tool-offset-shifted bridge strip are retained as non-pickable obstacle ghosts.
+          4. On framed CMD_AWAIT_NEXT (0xA6), immediately dispatches the next cap from the bin,
+             or executes framed CMD_PARK_FOR_SCAN (0xB5) for an unobstructed clear-FOV check
+             before terminating cleanly with framed CMD_FINISH_SESSION (0xB6).
         """
         if self.uart is None:
             return {
@@ -1097,13 +1315,15 @@ class PiZeroVisionController:
             }
 
         cap_source = capture_fn or self.capture_rectified_frame
-        retry_records = []
-        quarantined_zones = []
+        # Persist retry & quarantine memory across PAUSED -> RESUME (cleared on COMPLETE or RE-ARM)
+        retry_records = self._session_retry_records
+        quarantined_zones = self._session_quarantined_zones
         scans = 0
         picked = 0
         out_of_bounds_seen = 0
         max_vision_ms = 0.0
         total_bg_heartbeats = 0
+        poll_step = min(max(0.002, float(rx_poll_interval_s)), max(0.01, float(heartbeat_interval_s)))
 
         use_bg_hb = (
             (clock is time.monotonic and sleep_fn is time.sleep)
@@ -1119,6 +1339,21 @@ class PiZeroVisionController:
                 total_bg_heartbeats += hb_sup.pings_sent
                 hb_sup = None
 
+        def _detect_with_hud_yield(frame_img, occluded_y_mm):
+            if self.hud_suspend_callback is not None:
+                try:
+                    self.hud_suspend_callback(True)
+                except Exception:
+                    pass
+            try:
+                return self.detect_caps(frame_img, occluded_y_mm=occluded_y_mm)
+            finally:
+                if self.hud_suspend_callback is not None:
+                    try:
+                        self.hud_suspend_callback(False)
+                    except Exception:
+                        pass
+
         def _capture_and_detect_timed(occluded_y_mm):
             nonlocal scans, out_of_bounds_seen, max_vision_ms
             if hb_sup is not None:
@@ -1130,8 +1365,8 @@ class PiZeroVisionController:
             if hb_sup is not None:
                 hb_sup.refresh_liveness(max_vision_stall_s)
             else:
-                self._uart_write(bytes([CMD_HEARTBEAT_PING]))
-            detected_caps = self.detect_caps(frame_img, occluded_y_mm=occluded_y_mm)
+                self._send_ctrl_cmd(CMD_HEARTBEAT_PING)
+            detected_caps = _detect_with_hud_yield(frame_img, occluded_y_mm=occluded_y_mm)
             t2 = clock()
             cap_ms = max(0.0, (t1 - t0) * 1000.0)
             det_ms = max(0.0, (t2 - t1) * 1000.0)
@@ -1155,7 +1390,7 @@ class PiZeroVisionController:
                 "status": status_str,
                 "picked": picked,
                 "scans": scans,
-                "quarantined": quarantined_zones,
+                "quarantined": [dict(q) for q in quarantined_zones],
                 "out_of_bounds_seen": out_of_bounds_seen,
                 "max_vision_ms": round(max_vision_ms, 2),
                 "bg_heartbeats_sent": total_bg_heartbeats + active_pings,
@@ -1167,19 +1402,33 @@ class PiZeroVisionController:
         frame = cap_source()
         t1 = clock()
         scans += 1
-        caps = self.detect_caps(frame, occluded_y_mm=None)
+        caps = _detect_with_hud_yield(frame, occluded_y_mm=None)
         t2 = clock()
-        max_vision_ms = max(max_vision_ms, max(0.0, (t2 - t0) * 1000.0))
+        cap0_ms = max(0.0, (t1 - t0) * 1000.0)
+        det0_ms = max(0.0, (t2 - t1) * 1000.0)
+        total0_ms = cap0_ms + det0_ms
+        max_vision_ms = max(max_vision_ms, total0_ms)
+        if total0_ms > BIN_DROP_BUDGET_MS:
+            print(
+                f"[VISION TIMING] Scan #0 took {total0_ms:.1f} ms "
+                f"(capture={cap0_ms:.1f} ms, detect={det0_ms:.1f} ms)",
+                file=sys.stderr,
+            )
         out_of_bounds_seen += sum(1 for c in caps if not c.get("in_safe_bounds", True))
+        known_board_caps = list(caps)
         self._emit_hud(
             "SCAN_INITIAL",
             {"caps": caps, "scans": scans, "quarantined": quarantined_zones, "cam_frame": frame},
         )
-        next_cap = self.select_next_cap(caps, (0.0, 0.0), retry_records, quarantined_zones)
+        next_cap = self.select_next_cap(
+            caps, (0.0, 0.0), retry_records, quarantined_zones, obstacle_caps=known_board_caps
+        )
 
         if next_cap is None:
             self._emit_hud("SESSION_COMPLETE", {"caps": caps, "picked": 0, "scans": scans})
-            return _make_result("COMPLETE")
+            res = _make_result("COMPLETE")
+            self.clear_quarantine()
+            return res
 
         try:
             for _ in range(max_cycles):
@@ -1204,8 +1453,12 @@ class PiZeroVisionController:
 
                 last_target = next_cap
                 bin_x, bin_y, _ = BIN_COORDS[last_target["color"]]
+                # Convert Mega machine-frame bin pose to board frame using calibrated TOOL_OFFSET (H5)
+                occluded_board_y = bin_y - self.tool_offset_y_mm
+                bin_board_xy = (bin_x - self.tool_offset_x_mm, occluded_board_y)
                 self._emit_hud("TARGET_DISPATCHED", {"target": last_target, "scans": scans, "picked": picked})
                 cycle_start = clock()
+                last_hb_t = -1e9
                 scanned_at_bin = False
                 retry_evaluated = False
                 self._last_pick_missed = False
@@ -1213,6 +1466,7 @@ class PiZeroVisionController:
                 candidate_next = None
 
                 while not await_received:
+                    now = clock()
                     if hb_sup is not None:
                         hb_sup.refresh_liveness(max_vision_stall_s)
                         if hb_sup.link_lost:
@@ -1221,20 +1475,18 @@ class PiZeroVisionController:
                         if hb_sup.vision_stalled:
                             self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                             return _make_result("VISION_STALL")
-                    else:
-                        self._uart_write(bytes([CMD_HEARTBEAT_PING]))
-                    sleep_fn(heartbeat_interval_s)
+                    elif now - last_hb_t >= heartbeat_interval_s:
+                        self._send_ctrl_cmd(CMD_HEARTBEAT_PING)
+                        last_hb_t = now
 
-                    while self.uart is not None and self.uart.in_waiting > 0:
-                        with self._uart_lock:
-                            resp_b = self.uart.read(1) if self.uart is not None else b""
-                        if not resp_b:
-                            break
-                        resp = resp_b[0]
+                    for resp in self._drain_ctrl_replies():
                         if resp == CMD_SCAN_WINDOW_OPEN and not scanned_at_bin:
                             # Pipelined capture while Mega lowers/drops/retracts at color bin
-                            self._emit_hud("SCAN_WINDOW_OPEN", {"bin_y": bin_y})
-                            fresh, fresh_caps = _capture_and_detect_timed(occluded_y_mm=bin_y)
+                            self._emit_hud(
+                                "SCAN_WINDOW_OPEN",
+                                {"bin_y": bin_y, "occluded_y_mm": occluded_board_y},
+                            )
+                            fresh, fresh_caps = _capture_and_detect_timed(occluded_y_mm=occluded_board_y)
                             scanned_at_bin = True
                             if hb_sup is not None and hb_sup.vision_stalled:
                                 self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
@@ -1243,12 +1495,18 @@ class PiZeroVisionController:
                                 self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                                 return _make_result("LINK_LOST")
                             retry_evaluated = self._update_retry_state(
-                                last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
+                                last_target, fresh_caps, retry_records, quarantined_zones,
+                                occluded_y_mm=occluded_board_y,
                             )
+                            occluded_ghosts = self.build_occluded_obstacle_ghosts(
+                                known_board_caps, occluded_board_y, exclude_target=last_target
+                            )
+                            known_board_caps = list(fresh_caps) + occluded_ghosts
                             self._emit_hud(
                                 "SCAN_WINDOW_OPEN",
                                 {
                                     "bin_y": bin_y,
+                                    "occluded_y_mm": occluded_board_y,
                                     "caps": fresh_caps,
                                     "scans": scans,
                                     "quarantined": quarantined_zones,
@@ -1256,25 +1514,42 @@ class PiZeroVisionController:
                                 },
                             )
                             candidate_next = self.select_next_cap(
-                                fresh_caps, (bin_x, bin_y), retry_records, quarantined_zones
+                                fresh_caps, bin_board_xy, retry_records, quarantined_zones,
+                                obstacle_caps=known_board_caps,
                             )
+                            # If the best visible cap is double-pinched while outer caps hide under bridge,
+                            # trigger clear-FOV verification park to peel from outside-in cleanly.
+                            if (
+                                candidate_next is not None
+                                and candidate_next.get("blocked_sides", 0) >= 2
+                                and occluded_ghosts
+                            ):
+                                candidate_next = None
                         elif resp == CMD_CAP_PROGRESS:
                             cycle_start = clock()
                         elif resp == CMD_AWAIT_NEXT:
                             await_received = True
                             break
-                        elif resp in (CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT):
+                        elif resp in (
+                            CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT,
+                            CMD_STATUS_UNHOMED, CMD_STATUS_UNCONFIGURED,
+                        ):
                             self._emit_hud("FAULT", {"reason": f"MEGA FAULT 0x{resp:02X}"})
                             return _make_result("FAULT")
 
-                    if not await_received and (clock() - cycle_start > MAX_SINGLE_CAP_S):
+                    if await_received:
+                        break
+
+                    if clock() - cycle_start > MAX_SINGLE_CAP_S:
                         print("[TIMEOUT] Mega stopped responding during closed-loop cap cycle.", file=sys.stderr)
                         self._emit_hud("TIMEOUT", {"reason": "CYCLE TIMEOUT"})
                         return _make_result("TIMEOUT")
 
+                    sleep_fn(poll_step)
+
                 # Fallback capture if Mega signaled AWAIT_NEXT without prior SCAN_WINDOW_OPEN
                 if not scanned_at_bin:
-                    fresh, fresh_caps = _capture_and_detect_timed(occluded_y_mm=bin_y)
+                    fresh, fresh_caps = _capture_and_detect_timed(occluded_y_mm=occluded_board_y)
                     if hb_sup is not None and hb_sup.vision_stalled:
                         self._emit_hud("FAULT", {"reason": "VISION STALL WATCHDOG"})
                         return _make_result("VISION_STALL")
@@ -1282,8 +1557,13 @@ class PiZeroVisionController:
                         self._emit_hud("LINK_LOST", {"reason": "MEGA USB DISCONNECT"})
                         return _make_result("LINK_LOST")
                     retry_evaluated = self._update_retry_state(
-                        last_target, fresh_caps, retry_records, quarantined_zones, occluded_y_mm=bin_y
+                        last_target, fresh_caps, retry_records, quarantined_zones,
+                        occluded_y_mm=occluded_board_y,
                     )
+                    occluded_ghosts = self.build_occluded_obstacle_ghosts(
+                        known_board_caps, occluded_board_y, exclude_target=last_target
+                    )
+                    known_board_caps = list(fresh_caps) + occluded_ghosts
                     self._emit_hud(
                         "AWAIT_NEXT",
                         {
@@ -1295,8 +1575,15 @@ class PiZeroVisionController:
                         },
                     )
                     candidate_next = self.select_next_cap(
-                        fresh_caps, (bin_x, bin_y), retry_records, quarantined_zones
+                        fresh_caps, bin_board_xy, retry_records, quarantined_zones,
+                        obstacle_caps=known_board_caps,
                     )
+                    if (
+                        candidate_next is not None
+                        and candidate_next.get("blocked_sides", 0) >= 2
+                        and occluded_ghosts
+                    ):
+                        candidate_next = None
 
                 if not self._last_pick_missed:
                     picked += 1
@@ -1304,12 +1591,14 @@ class PiZeroVisionController:
                 self._emit_hud("AWAIT_NEXT", {"at_xy": (bin_x, bin_y), "picked": picked})
 
                 # Honor operator LCD PAUSE cleanly between caps by parking at (0,0) into STATE_IDLE
+                # Note: quarantine & retry records are intentionally preserved across PAUSE -> RESUME (M4).
                 if self.paused:
                     _stop_hb()
                     self._emit_hud("FINISH_SESSION", {})
-                    self._uart_write(bytes([CMD_FINISH_SESSION]))
+                    self._send_ctrl_cmd(CMD_FINISH_SESSION)
                     done_res = self._await_opcode_with_heartbeat(
-                        CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn
+                        CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn,
+                        heartbeat_interval_s=heartbeat_interval_s, poll_interval_s=rx_poll_interval_s,
                     )
                     final_status = "PAUSED" if done_res == "OK" else done_res
                     self._emit_hud(
@@ -1324,13 +1613,13 @@ class PiZeroVisionController:
                     next_cap = candidate_next
                     continue
 
-                # 0 graspable caps visible outside bridge band -> clear-FOV verification park at (0,0)
+                # 0 clear graspable caps outside bridge band -> clear-FOV verification park at (0,0)
                 self._emit_hud("PARK_FOR_SCAN", {})
-                self._uart_write(bytes([CMD_PARK_FOR_SCAN]))
-                if hb_sup is not None:
-                    hb_sup.refresh_liveness(MAX_SINGLE_CAP_S)
+                self._send_ctrl_cmd(CMD_PARK_FOR_SCAN)
                 park_res = self._await_opcode_with_heartbeat(
-                    CMD_AWAIT_NEXT, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn
+                    CMD_AWAIT_NEXT, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn,
+                    hb_sup=hb_sup, max_vision_stall_s=max_vision_stall_s,
+                    heartbeat_interval_s=heartbeat_interval_s, poll_interval_s=rx_poll_interval_s,
                 )
                 if park_res != "OK":
                     self._emit_hud(
@@ -1351,6 +1640,7 @@ class PiZeroVisionController:
                     self._update_retry_state(
                         last_target, verify_caps, retry_records, quarantined_zones, occluded_y_mm=None
                     )
+                known_board_caps = list(verify_caps)
                 self._emit_hud(
                     "AWAIT_NEXT",
                     {
@@ -1362,7 +1652,8 @@ class PiZeroVisionController:
                     },
                 )
                 revealed = self.select_next_cap(
-                    verify_caps, (0.0, 0.0), retry_records, quarantined_zones
+                    verify_caps, (0.0, 0.0), retry_records, quarantined_zones,
+                    obstacle_caps=known_board_caps,
                 )
                 if revealed is not None:
                     next_cap = revealed
@@ -1371,9 +1662,10 @@ class PiZeroVisionController:
                 # Confirmed empty (or only quarantined/out-of-bounds caps remain) -> finish cleanly
                 _stop_hb()
                 self._emit_hud("FINISH_SESSION", {})
-                self._uart_write(bytes([CMD_FINISH_SESSION]))
+                self._send_ctrl_cmd(CMD_FINISH_SESSION)
                 done_res = self._await_opcode_with_heartbeat(
-                    CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn
+                    CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn,
+                    heartbeat_interval_s=heartbeat_interval_s, poll_interval_s=rx_poll_interval_s,
                 )
                 final_status = "COMPLETE" if done_res == "OK" else done_res
                 self._emit_hud(
@@ -1382,14 +1674,18 @@ class PiZeroVisionController:
                     ),
                     {"caps": verify_caps, "picked": picked, "scans": scans, "reason": final_status},
                 )
-                return _make_result(final_status)
+                res = _make_result(final_status)
+                if final_status == "COMPLETE":
+                    self.clear_quarantine()
+                return res
 
             # Reached hard cycle limit -> park safely
             _stop_hb()
             self._emit_hud("FINISH_SESSION", {})
-            self._uart_write(bytes([CMD_FINISH_SESSION]))
+            self._send_ctrl_cmd(CMD_FINISH_SESSION)
             self._await_opcode_with_heartbeat(
-                CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn
+                CMD_BATCH_COMPLETE, timeout_s=MAX_SINGLE_CAP_S, clock=clock, sleep_fn=sleep_fn,
+                heartbeat_interval_s=heartbeat_interval_s, poll_interval_s=rx_poll_interval_s,
             )
             self._emit_hud("SESSION_COMPLETE", {"picked": picked, "scans": scans})
             return _make_result("MAX_CYCLES")
@@ -1409,7 +1705,7 @@ class PiZeroVisionController:
     ) -> str:
         """
         Legacy open-loop batch transmitter (retained for offline tools & protocol tests).
-        Transmits a CRC16-verified batch and maintains 250 ms heartbeat pings
+        Transmits a CRC16-verified batch and maintains framed 250 ms heartbeat pings
         for the entire batch duration.
 
         Returns one of: "COMPLETE", "NACK", "FAULT", "TIMEOUT", "LINK_LOST".
@@ -1421,15 +1717,19 @@ class PiZeroVisionController:
         try:
             ack_received = False
             for _ in range(3):
-                self.uart.reset_input_buffer()
+                with self._uart_lock:
+                    self._rx_buf.clear()
+                    self.uart.reset_input_buffer()
                 self.write_paced_uart(packet, sleep_fn=sleep_fn)
-                ack = self.uart.read(1)
-                if ack:
-                    code = ack[0]
+                code = self._read_one_ctrl_reply()
+                if code is not None:
                     if code == CMD_BATCH_ACK:
                         ack_received = True
                         break
-                    if code in (CMD_HARD_FAULT, CMD_RECOVERY_HALT, CMD_STATUS_FAULT):
+                    if code in (
+                        CMD_HARD_FAULT, CMD_RECOVERY_HALT, CMD_STATUS_FAULT,
+                        CMD_STATUS_UNHOMED, CMD_STATUS_UNCONFIGURED,
+                    ):
                         return "FAULT"
                 sleep_fn(0.05)
 
@@ -1438,23 +1738,24 @@ class PiZeroVisionController:
 
             start_t = clock()
             last_progress_t = start_t
+            last_hb_t = -1e9
             max_total_s = len(ordered_caps) * PER_CAP_BUDGET_S + BATCH_OVERHEAD_S
 
             while True:
-                self._uart_write(bytes([CMD_HEARTBEAT_PING]))
-                sleep_fn(HEARTBEAT_INTERVAL_S)
+                now = clock()
+                if now - last_hb_t >= HEARTBEAT_INTERVAL_S:
+                    self._send_ctrl_cmd(CMD_HEARTBEAT_PING)
+                    last_hb_t = now
 
-                while self.uart is not None and self.uart.in_waiting > 0:
-                    with self._uart_lock:
-                        resp_b = self.uart.read(1) if self.uart is not None else b""
-                    if not resp_b:
-                        break
-                    resp = resp_b[0]
+                for resp in self._drain_ctrl_replies():
                     if resp == CMD_CAP_PROGRESS:
                         last_progress_t = clock()
                     elif resp == CMD_BATCH_COMPLETE:
                         return "COMPLETE"
-                    elif resp in (CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT):
+                    elif resp in (
+                        CMD_RECOVERY_HALT, CMD_HARD_FAULT, CMD_STATUS_FAULT,
+                        CMD_STATUS_UNHOMED, CMD_STATUS_UNCONFIGURED,
+                    ):
                         return "FAULT"
 
                 now = clock()
@@ -1464,6 +1765,7 @@ class PiZeroVisionController:
                         file=sys.stderr,
                     )
                     return "TIMEOUT"
+                sleep_fn(RX_POLL_INTERVAL_S)
         except SERIAL_EXCEPTIONS as exc:
             print(f"[UART] Mega USB link dropped during batch supervision: {exc}", file=sys.stderr)
             self._close_serial()
@@ -1480,6 +1782,10 @@ def main():
     )
     parser.add_argument("--bridge-occlusion-mm", type=float, default=BRIDGE_OCCLUSION_HALF_MM)
     parser.add_argument("--jaw-axis", choices=("X", "Y"), default=GRIPPER_JAW_AXIS)
+    parser.add_argument("--camera-height-mm", type=float, default=None, help="Override camera height above board (mm)")
+    parser.add_argument("--cap-height-mm", type=float, default=None, help="Override nominal bottle cap height (mm)")
+    parser.add_argument("--tool-offset-x", type=float, default=None, help="Override Mega TOOL_OFFSET_X_MM")
+    parser.add_argument("--tool-offset-y", type=float, default=None, help="Override Mega TOOL_OFFSET_Y_MM")
     parser.add_argument("--enable-lcd", action="store_true", help="Enable native 480x320 3.5-inch SPI LCD HUD")
     parser.add_argument("--fb-device", default="/dev/fb0", help="Framebuffer device for 3.5-inch SPI LCD (default: /dev/fb0)")
     parser.add_argument("--touch-device", default="auto", help="XPT2046 evdev input path or 'auto'")
@@ -1507,7 +1813,12 @@ def main():
             init_hardware=True,
             bridge_occlusion_half_mm=args.bridge_occlusion_mm,
             jaw_axis=args.jaw_axis,
+            camera_height_mm=args.camera_height_mm,
+            cap_height_mm=args.cap_height_mm,
+            tool_offset_x_mm=args.tool_offset_x,
+            tool_offset_y_mm=args.tool_offset_y,
             state_callback=hud.update_state if hud is not None else None,
+            hud_suspend_callback=hud.suspend_blit if hud is not None else None,
         )
     except CalibrationError as exc:
         print(f"[FAIL-CLOSED CALIBRATION ERROR] {exc}", file=sys.stderr)
@@ -1519,12 +1830,12 @@ def main():
         hud.start()
 
     print(f"[V2] Using Mega serial link: {controller.resolved_serial_port} @ 115200 baud")
-    print("[V2] Waiting for Arduino Mega CMD_STATUS_READY handshake...")
+    print("[V2] Waiting for Arduino Mega framed CMD_STATUS_READY handshake (confirm RE-ARM & HOME after 12V ON)...")
     try:
         while not controller.wait_for_mega_ready(timeout_s=5.0):
             if controller.uart is None:
                 controller.reconnect_serial()
-            print("[V2] Mega not READY (homing, fault latched, or Mega USB offline); retrying...")
+            print("[V2] Mega not READY (unhomed, homing, fault latched, or Mega USB offline); retrying...")
             time.sleep(1.0)
         print("[V2] Mega READY. Starting closed-loop bin-side re-imaging vision loop.")
 
@@ -1539,7 +1850,7 @@ def main():
                 continue
 
             if not controller.wait_for_mega_ready(timeout_s=2.0):
-                print("[V2] Mega unavailable or faulted; waiting for operator re-arm & READY...")
+                print("[V2] Mega unavailable, unhomed, or faulted; waiting for operator re-arm & READY...")
                 time.sleep(1.0)
                 continue
 
@@ -1553,7 +1864,8 @@ def main():
                 time.sleep(1.0)
             elif result["status"] == "PAUSED":
                 print(
-                    f"[V2] Session paused cleanly at (0,0) after {result['picked']} cap(s). "
+                    f"[V2] Session paused cleanly at (0,0) after {result['picked']} cap(s) "
+                    f"(quarantined zones retained: {len(result['quarantined'])}). "
                     "Tap RESUME on LCD to continue."
                 )
                 time.sleep(0.5)

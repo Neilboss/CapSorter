@@ -1,0 +1,36 @@
+# =========================================================================
+# capsorter_vision.service - CapSorter V2 Headless Autostart systemd Unit
+# Target: Raspberry Pi Zero 2 W (64-bit Raspberry Pi OS Lite, Bookworm)
+#
+# Installation:
+#   sudo cp /home/pi/capsorter/capsorter_vision.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now capsorter_vision.service
+#   journalctl -u capsorter_vision.service -f
+#
+# Notes:
+#   - Safe to run under read-only OverlayFS (zero disk writes during sorting).
+#   - Mega boots into STATE_UNHOMED with actuators disabled; after turning ON
+#     the 12V SMPS and verifying a clear workspace, double-tap RE-ARM & HOME
+#     on the 3.5" SPI LCD to home and start autonomous sorting.
+# =========================================================================
+[Unit]
+Description=CapSorter V2 Closed-Loop Vision & 3.5-inch SPI LCD HUD
+After=local-fs.target systemd-udevd.service
+Wants=systemd-udevd.service
+
+[Service]
+Type=simple
+User=pi
+Group=dialout
+SupplementaryGroups=video input render
+WorkingDirectory=/home/pi/capsorter
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/pi/capsorter/pi_zero_vision.py --serial-port auto --enable-lcd --fb-device /dev/fb0 --touch-device auto
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

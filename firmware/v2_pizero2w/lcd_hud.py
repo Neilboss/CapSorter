@@ -116,6 +116,10 @@ TOUCH_BUTTONS = {
     "view":  (SIDEBAR_X0, 288, SIDEBAR_X0 + SIDEBAR_W, 314),
 }
 
+# Operator safety guard: RE-ARM requires two taps within 3.0 s (prevents accidental homing)
+REARM_CONFIRM_WINDOW_S = 3.0
+DEFAULT_HUD_FPS        = 5.0   # Matches 18 MHz SPI wire time (136.5 ms/frame = 7.3 fps ceiling)
+
 
 def compute_axis_move_time(distance_mm: float) -> float:
     """Exact trapezoidal/triangular profile duration matching Mega AccelStepper."""
@@ -334,7 +338,7 @@ class KinematicGantryPredictor:
         self._t_to_bin = 0.0
 
     def start_pick_cycle(self, target_x: float, target_y: float, color: int, now: float):
-        """Anchored when Mega acknowledges CMD_PICK_SINGLE (0x5B -> 0xA1)."""
+        """Anchored when Mega acknowledges PROTOCOL_SINGLE_MAGIC (0x5B -> 0xA1)."""
         self.update(now)
         bin_y = BIN_Y_BY_COLOR.get(color, 130.0)
         self._start_xy = (self.x, self.y)
@@ -347,7 +351,7 @@ class KinematicGantryPredictor:
         self.phase = "PICK_CYCLE"
         self.occluded_y_mm = None
 
-    def mark_bin_scan_window(self, bin_y: float, now: float):
+    def mark_bin_scan_window(self, bin_y: float, now: float, occluded_y_mm: float = None):
         """Anchored on Mega CMD_SCAN_WINDOW_OPEN (0xA5): stationary at bin, dropping cap."""
         self.x = 355.0
         self.y = float(bin_y)
@@ -355,7 +359,7 @@ class KinematicGantryPredictor:
         self.gripper_state = "CLOSED"
         self.held_color = self._pick_color
         self.phase = "BIN_DROP"
-        self.occluded_y_mm = float(bin_y)
+        self.occluded_y_mm = float(bin_y if occluded_y_mm is None else occluded_y_mm)
         self.scan_flash_until = now + 0.45
         self._seg_start_t = now
 
@@ -480,7 +484,7 @@ class CapSorterLCDHUD:
         self,
         fb_device: str = "/dev/fb0",
         touch_device: str = "auto",
-        fps: float = 15.0,
+        fps: float = DEFAULT_HUD_FPS,
         on_pause_toggle=None,
         on_rearm=None,
         touch_cal: tuple = (200, 3900, 200, 3900),
@@ -502,6 +506,9 @@ class CapSorterLCDHUD:
 
         self._lock = threading.Lock()
         self._stop_evt = threading.Event()
+        self._blit_suspended = threading.Event()
+        self._dirty = True
+        self._rearm_armed_until = 0.0
         self._render_thread = None
         self._touch_thread = None
 
@@ -522,12 +529,23 @@ class CapSorterLCDHUD:
             "cam_thumb": None,
         }
 
+    def suspend_blit(self, paused: bool):
+        """
+        Pauses SPI framebuffer blitting while OpenCV is actively running detect_caps()
+        to eliminate CPU/GIL contention on Pi Zero 2 W (M10).
+        """
+        if paused:
+            self._blit_suspended.set()
+        else:
+            self._blit_suspended.clear()
+
     def update_state(self, event: str, payload: dict = None, now: float = None):
         """Thread-safe update called from PiZeroVisionController milestones."""
         payload = payload or {}
         t = time.monotonic() if now is None else float(now)
 
         with self._lock:
+            self._dirty = True
             if "serial_port" in payload:
                 self.state["serial_port"] = str(payload["serial_port"])
             if "link_status" in payload:
@@ -551,6 +569,12 @@ class CapSorterLCDHUD:
                 self.state["fault_banner"] = ""
                 self.state["active_target"] = None
                 self.predictor.mark_idle(t)
+            elif event == "UNHOMED":
+                self.state["controller_state"] = "UNHOMED"
+                self.state["link_status"] = "ONLINE"
+                self.state["fault_banner"] = payload.get("reason", "12V ON -> 2x TAP RE-ARM")
+                self.state["active_target"] = None
+                self.predictor.mark_idle(t)
             elif event == "SCAN_INITIAL":
                 self.state["controller_state"] = "SCANNING"
                 self.predictor.scan_flash_until = t + 0.35
@@ -562,8 +586,9 @@ class CapSorterLCDHUD:
                     self.predictor.start_pick_cycle(tgt["boardX_mm"], tgt["boardY_mm"], tgt["color"], t)
             elif event == "SCAN_WINDOW_OPEN":
                 bin_y = float(payload.get("bin_y", 130.0))
+                occ_y = payload.get("occluded_y_mm", bin_y)
                 self.state["controller_state"] = "BIN_SCAN"
-                self.predictor.mark_bin_scan_window(bin_y, t)
+                self.predictor.mark_bin_scan_window(bin_y, t, occluded_y_mm=float(occ_y))
             elif event == "CAP_SORTED":
                 col = payload.get("color")
                 if col in self.state["bin_counts"]:
@@ -596,21 +621,38 @@ class CapSorterLCDHUD:
                 self.state["fault_banner"] = payload.get("reason", event)
                 self.predictor.mark_fault(event, t)
 
-    def handle_touch_px(self, x_px: int, y_px: int):
-        """Dispatches a calibrated (x_px, y_px) tap to HUD buttons."""
+    def handle_touch_px(self, x_px: int, y_px: int, now: float = None):
+        """
+        Dispatches a calibrated (x_px, y_px) tap to HUD buttons.
+        RE-ARM requires two taps within REARM_CONFIRM_WINDOW_S (3.0 s) so a stray
+        resistive touch never triggers physical gantry homing unexpectedly (L10).
+        """
+        t = time.monotonic() if now is None else float(now)
         btn = hit_test_touch_button(x_px, y_px)
         if btn == "pause":
             with self._lock:
+                self._rearm_armed_until = 0.0
                 self.paused = not self.paused
+                self._dirty = True
                 paused_now = self.paused
             if self.on_pause_toggle is not None:
                 self.on_pause_toggle(paused_now)
         elif btn == "rearm":
-            if self.on_rearm is not None:
+            fire_rearm = False
+            with self._lock:
+                if t <= self._rearm_armed_until:
+                    self._rearm_armed_until = 0.0
+                    fire_rearm = True
+                else:
+                    self._rearm_armed_until = t + REARM_CONFIRM_WINDOW_S
+                self._dirty = True
+            if fire_rearm and self.on_rearm is not None:
                 self.on_rearm()
         elif btn == "view":
             with self._lock:
+                self._rearm_armed_until = 0.0
                 self.view_mode = "CAM" if self.view_mode == "MAP" else "MAP"
+                self._dirty = True
         return btn
 
     def render_frame_bgr(self, now: float = None) -> np.ndarray:
@@ -620,6 +662,8 @@ class CapSorterLCDHUD:
 
         with self._lock:
             pose = self.predictor.update(t)
+            rearm_armed = (t <= self._rearm_armed_until)
+            self._dirty = False
             st = {
                 "controller_state": self.state["controller_state"],
                 "link_status": self.state["link_status"],
@@ -634,6 +678,7 @@ class CapSorterLCDHUD:
                 "cam_thumb": self.state["cam_thumb"],
                 "view_mode": self.view_mode,
                 "paused": self.paused,
+                "rearm_armed": rearm_armed,
             }
 
         # 1. Left 300x300 Workspace Panel (1.0 px/mm)
@@ -739,17 +784,21 @@ class CapSorterLCDHUD:
             # Gantry is at external color bin (X = 355 mm)
             cv2.circle(img, (BOARD_X0 + BOARD_PX - 6, gy_px), 6, COL_EMERALD, -1)
 
-        # Fault banner overlay on workspace if faulted
+        # Fault / safe-boot UNHOMED banner overlay on workspace
         if st["fault_banner"]:
-            cv2.rectangle(img, (BOARD_X0 + 12, BOARD_Y0 + 122), (BOARD_X0 + 288, BOARD_Y0 + 178), (22, 22, 120), -1)
-            cv2.rectangle(img, (BOARD_X0 + 12, BOARD_Y0 + 122), (BOARD_X0 + 288, BOARD_Y0 + 178), COL_RED_ALERT, 2)
+            is_unhomed = (st["controller_state"] == "UNHOMED")
+            bg_col = (24, 62, 108) if is_unhomed else (22, 22, 120)
+            bd_col = COL_AMBER if is_unhomed else COL_RED_ALERT
+            title = "UNHOMED / SAFE" if is_unhomed else "HALT / FAULT"
+            cv2.rectangle(img, (BOARD_X0 + 12, BOARD_Y0 + 122), (BOARD_X0 + 288, BOARD_Y0 + 178), bg_col, -1)
+            cv2.rectangle(img, (BOARD_X0 + 12, BOARD_Y0 + 122), (BOARD_X0 + 288, BOARD_Y0 + 178), bd_col, 2)
             cv2.putText(
-                img, "HALT / FAULT", (BOARD_X0 + 82, BOARD_Y0 + 145),
+                img, title, (BOARD_X0 + 66 if is_unhomed else BOARD_X0 + 82, BOARD_Y0 + 145),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, COL_WHITE, 2, cv2.LINE_AA,
             )
             cv2.putText(
                 img, st["fault_banner"][:28], (BOARD_X0 + 22, BOARD_Y0 + 168),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.42, COL_AMBER, 1, cv2.LINE_AA,
+                cv2.FONT_HERSHEY_SIMPLEX, 0.42, COL_AMBER if not is_unhomed else COL_WHITE, 1, cv2.LINE_AA,
             )
 
         # 2. Right Telemetry, Bins & Touch Control Sidebar (160x300)
@@ -789,19 +838,22 @@ class CapSorterLCDHUD:
             cv2.putText(img, v, (SIDEBAR_X0 + 48, y_row), cv2.FONT_HERSHEY_SIMPLEX, v_scale, v_col, 1, cv2.LINE_AA)
             y_row += 18
 
-        # 3 Tactile Resistive Touch Buttons
+        # 3 Tactile Resistive Touch Buttons (RE-ARM uses 2-tap confirmation to prevent stray homing)
+        rearm_label = "CONFIRM RE-ARM?" if st["rearm_armed"] else "RE-ARM & HOME"
+        rearm_border = COL_AMBER if st["rearm_armed"] else COL_ORANGE
+        rearm_fill = (24, 62, 108) if st["rearm_armed"] else COL_PANEL
         btn_specs = [
-            ("pause", "RESUME" if st["paused"] else "PAUSE SORT", COL_AMBER if st["paused"] else COL_CYAN),
-            ("rearm", "RE-ARM & HOME", COL_ORANGE),
-            ("view",  f"VIEW: {st['view_mode']}", COL_EMERALD),
+            ("pause", "RESUME" if st["paused"] else "PAUSE SORT", COL_AMBER if st["paused"] else COL_CYAN, COL_PANEL),
+            ("rearm", rearm_label, rearm_border, rearm_fill),
+            ("view",  f"VIEW: {st['view_mode']}", COL_EMERALD, COL_PANEL),
         ]
-        for key, label, border_col in btn_specs:
+        for key, label, border_col, fill_col in btn_specs:
             x0, y0, x1, y1 = TOUCH_BUTTONS[key]
-            cv2.rectangle(img, (x0, y0), (x1, y1), COL_PANEL, -1)
-            cv2.rectangle(img, (x0, y0), (x1, y1), border_col, 1)
+            cv2.rectangle(img, (x0, y0), (x1, y1), fill_col, -1)
+            cv2.rectangle(img, (x0, y0), (x1, y1), border_col, 2 if (key == "rearm" and st["rearm_armed"]) else 1)
             cv2.putText(
-                img, label, (x0 + 14, y0 + (y1 - y0) // 2 + 5),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.43, COL_WHITE, 1, cv2.LINE_AA,
+                img, label, (x0 + 10 if len(label) > 13 else x0 + 14, y0 + (y1 - y0) // 2 + 5),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.41 if len(label) > 13 else 0.43, COL_WHITE, 1, cv2.LINE_AA,
             )
 
         return img
@@ -820,15 +872,36 @@ class CapSorterLCDHUD:
             with open(self.fb_device, "wb") as fb:
                 fb.write(payload)
 
+    def _needs_redraw(self, now: float) -> bool:
+        """Skips redundant SPI blits when gantry is stationary and HUD state has not changed."""
+        with self._lock:
+            if self._dirty:
+                return True
+            if self.predictor.phase in ("PICK_CYCLE", "BIN_DROP", "PARKING_SCAN", "PARKING_HOME"):
+                return True
+            if now < self.predictor.scan_flash_until:
+                return True
+            if self._rearm_armed_until > 0.0:
+                if now <= self._rearm_armed_until:
+                    return True
+                # Confirmation window expired -> redraw once to clear amber CONFIRM state
+                self._rearm_armed_until = 0.0
+                return True
+            return False
+
     def _render_loop(self):
         while not self._stop_evt.is_set():
+            if self._blit_suspended.is_set():
+                self._stop_evt.wait(0.02)
+                continue
             t0 = time.monotonic()
-            try:
-                frame = self.render_frame_bgr(now=t0)
-                if self.fb_device and os.path.exists(self.fb_device):
-                    self._blit_framebuffer(frame)
-            except OSError:
-                pass
+            if self._needs_redraw(t0):
+                try:
+                    frame = self.render_frame_bgr(now=t0)
+                    if not self._blit_suspended.is_set() and self.fb_device and os.path.exists(self.fb_device):
+                        self._blit_framebuffer(frame)
+                except OSError:
+                    pass
             elapsed = time.monotonic() - t0
             self._stop_evt.wait(max(0.01, self.frame_interval_s - elapsed))
 

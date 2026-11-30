@@ -259,17 +259,33 @@ def run_corners_and_calibration(args):
         corners_px = interactive_click_corners(rect_board)
     else:
         print("\n[NEXT STEP] Open 'stage5_rectified_ruler_grid.png' and read the (u, v) pixel coordinates")
-        print("            of your 4 board corners in order: Top-Left; Top-Right; Bottom-Right; Bottom-Left.")
+        print("            of your 4 board corners (TL; TR; BR; BL) PLUS at least 4 independent interior")
+        print("            check points (e.g., (75,75), (225,75), (225,225), (75,225) mm).")
         print("            Then re-run this exact command adding:")
-        print('              --corners "uTL,vTL;uTR,vTR;uBR,vBR;uBL,vBL" --camera-height-mm <H> --out <file.npz>')
+        print('              --corners "uTL,vTL;uTR,vTR;uBR,vBR;uBL,vBL" \\')
+        print('              --check-points-px "u1,v1;u2,v2;u3,v3;u4,v4" \\')
+        print('              --check-points-mm "75,75;225,75;225,225;75,225" \\')
+        print('              --camera-height-mm <H> --tool-offset-x <OX> --tool-offset-y <OY> --out <file.npz>')
         return
 
-    H = fc.compute_homography_from_fiducials(corners_px, image_size=image_size)
+    check_px = fc._parse_points_list_arg(args.check_points_px) if args.check_points_px else None
+    check_mm = fc._parse_points_list_arg(args.check_points_mm) if args.check_points_mm else None
+
+    H = fc.compute_homography_from_fiducials(
+        corners_px,
+        image_size=image_size,
+        check_points_px=check_px,
+        check_points_mm=check_mm,
+        require_check_points=not args.allow_unchecked_homography,
+    )
     corners_json_path = os.path.join(args.out_dir, "corners_px.json")
     with open(corners_json_path, "w", encoding="utf-8") as fh:
         json.dump(corners_px.tolist(), fh, indent=2)
 
     verified_img = draw_verified_board_overlay(rect_board, H)
+    if check_px is not None:
+        for (cu, cv) in check_px:
+            cv2.drawMarker(verified_img, (int(round(cu)), int(round(cv))), (255, 0, 255), cv2.MARKER_DIAMOND, 10, 2)
     verified_path = os.path.join(args.out_dir, "stage5_corners_verified.png")
     cv2.imwrite(verified_path, verified_img)
     print(f"[SAVED] Corner & 300x300 mm verification overlay -> {verified_path}")
@@ -289,6 +305,10 @@ def run_corners_and_calibration(args):
         reprojection_error_px=rms,
         camera_height_mm=args.camera_height_mm,
         cap_height_mm=args.cap_height_mm,
+        tool_offset_x_mm=args.tool_offset_x,
+        tool_offset_y_mm=args.tool_offset_y,
+        interior_check_verified=(check_px is not None and check_mm is not None),
+        allow_zero_parallax=args.allow_zero_parallax,
     )
 
 
@@ -308,13 +328,23 @@ def main():
     parser.add_argument("--auto-interval", type=float, default=2.5,
                         help="Auto-save interval (s) whenever pattern is detected (0=manual SPACE)")
     parser.add_argument("--checkerboard-glob", default="stage5_calib/cb_*.png")
-    parser.add_argument("--min-images", type=int, default=8)
+    parser.add_argument("--min-images", type=int, default=12)
     parser.add_argument("--max-reproj-err", type=float, default=1.0)
     parser.add_argument("--corners", help='4 rectified corners "uTL,vTL;uTR,vTR;uBR,vBR;uBL,vBL"')
     parser.add_argument("--corners-json", help="JSON file with 4x2 corner pixels")
+    parser.add_argument("--check-points-px", help='Mandatory >=4 interior check pixels "u1,v1;u2,v2;..."')
+    parser.add_argument("--check-points-mm", help='Corresponding board mm points "x1,y1;x2,y2;..."')
+    parser.add_argument("--allow-unchecked-homography", action="store_true",
+                        help="Testing-only override to skip mandatory interior homography check points")
     parser.add_argument("--camera-height-mm", type=float, default=0.0,
-                        help="Measured lens height above plywood plate in mm for radial parallax compensation")
+                        help="Measured lens height above board in mm (> cap_height_mm required for parallax)")
     parser.add_argument("--cap-height-mm", type=float, default=13.0)
+    parser.add_argument("--tool-offset-x", type=float, default=0.0,
+                        help="Calibrated Stage 3 Mega TOOL_OFFSET_X_MM")
+    parser.add_argument("--tool-offset-y", type=float, default=0.0,
+                        help="Calibrated Stage 3 Mega TOOL_OFFSET_Y_MM")
+    parser.add_argument("--allow-zero-parallax", action="store_true",
+                        help="Testing-only override allowing camera_height_mm=0")
     parser.add_argument("--out", help="Output validated .npz path")
     parser.add_argument("--web-port", type=int, default=0)
     parser.add_argument("--show", action="store_true")

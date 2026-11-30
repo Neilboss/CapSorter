@@ -481,7 +481,7 @@
         <div style="background: rgba(255,255,255,0.02); padding: 2mm; border-radius: 4px; border: 1px solid rgba(255,255,255,0.05);">
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Workspace Area</div>
           <div style="font-weight: bold; color: #ffffff; font-size: 9pt;">300×300 mm</div>
-          <div style="color: #38bdf8; font-size: 6.5pt;">Continuous Open Plywood</div>
+          <div style="color: #38bdf8; font-size: 6.5pt;">Continuous Matte Dark Grey</div>
         </div>
         <div style="background: rgba(255,255,255,0.02); padding: 2mm; border-radius: 4px; border: 1px solid rgba(255,255,255,0.05);">
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Pick Cycle Time (Est.)</div>
@@ -528,7 +528,7 @@
       <div class="card card-cyan" style="margin: 0;">
         <h4>Edge Vision</h4>
         <p style="font-size: 7pt; margin-top: 1mm; color: #94a3b8;">
-          Detects Ø 28–32 mm plastic caps anywhere on a continuous 300×300 mm open plywood plate with parallax compensation and chamfer splitting.
+          Detects Ø 28–32 mm plastic caps anywhere on a continuous 300×300 mm matte dark grey plate with fail-closed parallax compensation and chamfer splitting.
         </p>
       </div>
       <div class="card card-emerald" style="margin: 0;">
@@ -589,7 +589,7 @@
           <tr>
             <td><strong style="color: #e2e8f0;">TMC2208 × 2</strong></td>
             <td class="font-mono">Trinamic SilentStepStick Driver</td>
-            <td>StealthChop2 driving of X and Y NEMA 17 steppers at 1/8 microstepping (MS1/MS2=GND -> 40 steps/mm nominal + 1/256 internal MicroPlyer).</td>
+            <td>StealthChop2 driving of X and Y NEMA 17 steppers at 1/4 microstepping (MS1=GND, MS2=VIO -> 20 steps/mm nominal + 1/256 internal MicroPlyer; 2,800 combined steps/s &lt; 4,000 AVR ceiling).</td>
             <td><span class="badge badge-orange">12V VMOT / 5V VIO</span></td>
           </tr>
         </tbody>
@@ -774,7 +774,7 @@
       <div class="card" style="margin: 0;">
         <h4 style="color: #ff9142; margin-bottom: 1.5mm;">Baseplate & Illumination Engineering</h4>
         <p style="font-size: 7.5pt; color: #cbd5e1; line-height: 1.4;">
-          The sorting workspace is an <strong>open flat 300 × 300 mm matte plywood plate</strong> with no raised pockets or dividers so caps can be placed anywhere within the safe reach zone (18–282 mm). Four high-contrast corner fiducial markers at (0,0), (300,0), (300,300), and (0,300) mm allow the top-center overhead ESP32-CAM + Teensy 4.1 pipeline to compute exact 4-point planar homography, while closed-loop bin-side re-imaging recovers from neighbor cap nudges.
+          The sorting workspace is an <strong>open flat 300 × 300 mm matte dark grey / charcoal plate</strong> with no raised pockets or dividers so caps can be placed anywhere within the safe reach zone (18–282 mm). Four high-contrast corner fiducial markers at (0,0), (300,0), (300,300), and (0,300) mm allow the top-center overhead ESP32-CAM + Teensy 4.1 pipeline to compute exact 4-point planar homography, while closed-loop bin-side re-imaging recovers from neighbor cap nudges.
         </p>
       </div>
     </div>
@@ -812,7 +812,7 @@
         <div>
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Teensy 4.1 SRAM Allocation</div>
           <div class="font-mono" style="font-size: 11pt; font-weight: bold; color: #34d399;">14.6% Consumption</div>
-          <div style="color: #cbd5e1; font-size: 6.5pt;">150 KiB / 1024 KiB Total SRAM</div>
+          <div style="color: #cbd5e1; font-size: 6.5pt;">373.0 KiB / 512 KiB RAM2 (72.9%)</div>
         </div>
         <div>
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Free SRAM Headroom</div>
@@ -928,7 +928,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
           <li>• TMC2208 X-Axis ⟶ NEMA 17 (verify SKU)</li>
           <li>• TMC2208 Y-Axis ⟶ NEMA 17 (verify SKU)</li>
           <li>• 100 µF low-ESR capacitors on VMOT</li>
-          <li>• 5.0A fast-acting fuse + 18 AWG wiring</li>
+          <li>• 4.0A fast-acting fuse + 18 AWG wiring</li>
         </ul>
       </div>
 
@@ -939,13 +939,13 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
           <span class="badge badge-purple">5V / 5A Buck (E-Stop Cut)</span>
         </div>
         <p style="font-size: 7pt; color: #cbd5e1; margin-top: 1.5mm;">
-          Separate high-current buck converter (12V input switched via E-stop) feeding PCA9685 V+. Verify MG90S SKU voltage (TowerPro original = 4.8V nominal).
+          Separate high-current buck converter (12V input switched via E-stop) feeding PCA9685 V+. Verify MG90S SKU voltage (TowerPro original = 4.8V nominal) &amp; tune PWM_GRIP_HOLD (&lt;250 mA).
         </p>
         <ul style="font-size: 6.8pt; color: #94a3b8; padding-left: 3.5mm; margin-top: 1mm; line-height: 1.35;">
           <li>• PCA9685 CH0 ⟶ Z-Axis Servo</li>
-          <li>• PCA9685 CH1 ⟶ Gripper Servo</li>
+          <li>• PCA9685 CH1 ⟶ Gripper Servo (compliant TPU jaws)</li>
           <li>• 1000 µF bulk cap on V+ (verify board rating)</li>
-          <li>• 3.0A fuse + 18 AWG wiring</li>
+          <li>• 3.0A fuse + 18–20 AWG wiring</li>
         </ul>
       </div>
 
@@ -953,13 +953,13 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
       <div class="card card-cyan" style="margin: 0;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <h4 style="color: #38bdf8;">Branch C: Logic</h4>
-          <span class="badge badge-cyan">5V / 3A Regulated</span>
+          <span class="badge badge-cyan">5V / 3A Always-On (2A Fuse)</span>
         </div>
         <p style="font-size: 7pt; color: #cbd5e1; margin-top: 1.5mm;">
-          Separate regulated 5V logic rail (stays live during E-stop for fault telemetry; common star GND).
+          Separate always-on 5V logic rail tapped upstream of E-Stop Pole 1 (2A fuse, 20 AWG; common star GND).
         </p>
         <ul style="font-size: 6.8pt; color: #94a3b8; padding-left: 3.5mm; margin-top: 1mm; line-height: 1.35;">
-          <li>• Arduino Mega 2560 5V pin (NOT VIN; avoid USB backfeed)</li>
+          <li>• Arduino Mega 2560 5V pin (NOT VIN; USB backfeed guard: jumper / Schottky OR / data-only cable)</li>
           <li>• Teensy 4.1 VIN (internally regulated 3.3V)</li>
           <li>• ESP32-CAM 5V input rail (PSRAM enabled)</li>
           <li>• PCA9685 VCC logic supply</li>
@@ -981,13 +981,13 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
       </div>
       <div class="code-box" style="font-size: 6.8pt; line-height: 1.3;">
 +-------------------+
-|  12V, 10A SMPS    | ── Master 10A Fuse ─┬─ [E-STOP POLE 1 (NC, >=10A)] ─┬─ [BRANCH A: 12V Direct, 5A Fuse] ───> TMC2208 VMOT (X &amp; Y)
-|  (120W DC Supply) |                     │                               └─ [BRANCH B: 12V->5V/5A Buck, 3A] ──> PCA9685 V+ (Servos)
-+-------------------+                     │
-         │                                └─ [BRANCH C: 12V->5V/3A Buck] ──┬─> Arduino Mega 2560 5V Pin (NOT VIN; check USB backfeed)
-    Common GND Star Point                                                  ├─> Teensy 4.1 VIN Pin (3.3V LDO)
-    (Non-Isolated Return)                                                  ├─> ESP32-CAM 5V Pin &amp; PCA9685 VCC
-    [E-STOP POLE 2 (NC)] ──────────────────────────────────────────────────┴─> Mega Pin 25 (PIN_ESTOP, INPUT_PULLUP -> STATE_HARD_FAULT)</div>
+|  12V, 10A SMPS    | ── Master 10A (16AWG) ─┬─ [E-STOP POLE 1 (NC, >=10A)] ─┬─ [BRANCH A: 12V Direct, 4A Fuse, 18AWG] ─> TMC2208 VMOT (X &amp; Y)
+|  (120W DC Supply) |                        │                               └─ [BRANCH B: 12V->5V/5A Buck, 3A] ────────> PCA9685 V+ (Servos)
++-------------------+                        │
+         │                                   └─ [BRANCH C: 12V->5V/3A, 2A Fuse] ─┬─> Arduino Mega 2560 5V Pin (NOT VIN; USB backfeed guard)
+    Common GND Star Point                                                        ├─> Teensy 4.1 VIN Pin (3.3V LDO)
+    (Non-Isolated Return)                                                        ├─> ESP32-CAM 5V Pin &amp; PCA9685 VCC
+    [E-STOP POLE 2 (NC)] ────────────────────────────────────────────────────────┴─> Mega Pin 25 (Ext 2.2-4.7kΩ + 100nF RC -> STATE_HARD_FAULT)</div>
     </div>
 
     <!-- Grounding Best Practices -->
@@ -1076,7 +1076,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
             <td class="font-mono">Driver STEP Pin</td>
             <td>X-Axis stepper pulse train</td>
             <td><span class="badge badge-orange">5V Logic VIO</span></td>
-            <td>2.8 kHz max (70 mm/s nominal; &lt;4 kHz AVR AccelStepper ceiling)</td>
+            <td>1.4 kHz/axis (70 mm/s @ 1/4 microstep; 2.8 kHz diagonal &lt;4 kHz AVR ceiling)</td>
           </tr>
           <tr>
             <td><strong style="color: #e2e8f0;">Mega ⟶ TMC2208 (X)</strong></td>
@@ -1144,7 +1144,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
             <td class="font-mono">MG90S Servo #2 (Grip)</td>
             <td>Parallel gripper clamping jaws</td>
             <td><span class="badge badge-purple">5V Servo PWM (50 Hz)</span></td>
-            <td>Open (36 mm gap) to Clamped (26 mm gap)</td>
+            <td>Open (36 mm) → Close (385) → Hold (370, &lt;250 mA)</td>
           </tr>
 
           <!-- Limit Switches -->
@@ -1153,7 +1153,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 22</td>
             <td>X-Axis Homing & Endstop Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Normally Closed: open circuit = fault/endstop</td>
           </tr>
           <tr>
@@ -1161,23 +1161,23 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 23</td>
             <td>Y-Axis Homing & Endstop Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Normally Closed: open circuit = fault/endstop</td>
           </tr>
           <tr>
             <td><strong style="color: #34d399;">Limit Switches ⟶ Mega</strong></td>
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 24</td>
-            <td>Z-Axis Overtravel / Retract NC Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
-            <td>Polled in loop (Port A has no ISR); open = fault/endstop</td>
+            <td>Z-Axis Top-Retracted Confirmation Switch</td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
+            <td>Polled in loop (Port A has no ISR; Z_LIMIT_IS_OVERTRAVEL=0 default)</td>
           </tr>
           <tr>
             <td><strong style="color: #f87171;">E-Stop Aux Pole ⟶ Mega</strong></td>
             <td class="font-mono">Latching E-Stop Pole 2</td>
             <td class="font-mono">Mega Pin 25</td>
             <td>Hardwired E-Stop State Sense (NC to GND)</td>
-            <td><span class="badge badge-red">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-red">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Latches STATE_HARD_FAULT; Pole 1 cuts 12V actuator power</td>
           </tr>
         </tbody>
@@ -1299,7 +1299,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #ff9142;">
           <strong style="color: #ff9142;">1. READY Handshake &amp; CRC16</strong>
           <p style="font-size: 7pt; color: #94a3b8; margin-top: 1mm;">
-            Teensy polls <code>CMD_QUERY_STATUS</code> and waits for <code>CMD_STATUS_READY</code> after homing before transmitting 18-byte CRC16-CCITT closed-loop targets (<code>0x5B</code>).
+            Teensy exchanges 5B <code>0x5C/0x5D</code> CRC16-CCITT control frames (handles <code>STATE_UNHOMED</code> <code>0xB7</code> safe boot) and waits for <code>CMD_STATUS_READY</code> before sending 18B targets (<code>0x5B</code>).
           </p>
         </div>
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #38bdf8;">
@@ -1311,7 +1311,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #34d399;">
           <strong style="color: #34d399;">3. Explicit Operator Re-Arm</strong>
           <p style="font-size: 7pt; color: #94a3b8; margin-top: 1mm;">
-            Heartbeat pings never auto-clear a halt. Leaving <code>STATE_FAILSAFE_HALT</code> or <code>STATE_HARD_FAULT</code> requires explicit <code>CMD_REARM_HOME</code> + full re-homing.
+            Heartbeat pings never auto-clear a halt. Leaving <code>STATE_UNHOMED</code>, <code>STATE_FAILSAFE_HALT</code>, or <code>STATE_HARD_FAULT</code> requires explicit 5B <code>CMD_REARM_HOME</code> + re-homing.
           </p>
         </div>
       </div>
@@ -1322,13 +1322,13 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
       <div class="card card-emerald" style="margin: 0;">
         <h4 style="color: #34d399;">Normally Closed (NC) Polled Endstops</h4>
         <p style="font-size: 7pt; color: #cbd5e1; line-height: 1.35; margin-top: 1mm;">
-          X, Y, and Z limit switches (Pins 22–24, Port A — no AVR ISR) are polled in <code>loop()</code> with timed persistence debounce (<code>8 ms</code> limits / <code>4 ms</code> E-stop) and step-bounded homing (395 mm X / 325 mm Y, 23 s timeout). Any open contact or wire break latches <code>STATE_HARD_FAULT</code> and disables stepper &amp; servo outputs.
+          X, Y, and Z limit switches (Pins 22–24 with external <code>2.2–4.7 kΩ + 100 nF</code> RC pull-ups, Port A — no AVR ISR; default <code>Z_LIMIT_IS_OVERTRAVEL=0</code> top-retracted check) are polled in <code>loop()</code> with timed persistence debounce (<code>8 ms</code> limits / <code>4 ms</code> E-stop) and step-bounded homing (395 mm X / 325 mm Y, 23 s timeout) + session-end re-zero.
         </p>
       </div>
       <div class="card card-red" style="margin: 0;">
         <h4 style="color: #f87171;">Hardwired Dual-Pole E-Stop</h4>
         <p style="font-size: 7pt; color: #cbd5e1; line-height: 1.35; margin-top: 1mm;">
-          Pole 1 cuts 12V actuator power (Branch A steppers + Branch B servo buck) independently of firmware while Branch C keeps logic on. Pole 2 signals Mega Pin 25 so reset requires deliberate re-arm; counterbalance Z against gravity drop and measure actual stop distance on the machine.
+          Pole 1 cuts 12V actuator power (Branch A 4A + Branch B 3A) independently of firmware while always-on Branch C (2A) keeps logic on. Pole 2 signals Mega Pin 25 (with external RC pull-up) so reset never causes unexpected motion; counterbalance Z against gravity drop.
         </p>
       </div>
     </div>
@@ -1670,7 +1670,7 @@ Time to stream full QVGA frame: ~1.67 seconds (Wired, reliable, no packet drop)<
         </p>
         <div class="code-box">
 I_RMS = (0.325 V / (R_sense + 0.03 Ω)) * (1 / 1.414) * (V_ref / 2.5 V)
-At R_sense = 0.11 Ω, V_ref = 1.15 V ⟶ I_RMS ≈ 0.75 A (Peak: ~1.07 A)
+At R_sense = 0.11 Ω, V_ref = 1.14 V ⟶ I_RMS = 0.75 A (Peak: ~1.06 A)
 Verify actual phase current &amp; heatsink temperature on the bench.</div>
       </div>
 
@@ -1744,7 +1744,7 @@ Verify actual phase current &amp; heatsink temperature on the bench.</div>
           <tr>
             <td style="color: #f87171;">Stepper motor stutters or loses steps mid-travel</td>
             <td>TMC2208 thermal throttle or high acceleration</td>
-            <td>Verify <code>ACCEL_STEPS = 6000</code> (150 mm/s²), <code>MAX_SPEED_STEPS = 2800</code> (70 mm/s), cooling airflow, and carrier V_ref.</td>
+            <td>Verify <code>ACCEL_STEPS = 3000</code> (150 mm/s²), <code>MAX_SPEED_STEPS = 1400</code> (70 mm/s @ 1/4 microstep, 20 steps/mm), airflow, and V_ref = 1.14 V.</td>
           </tr>
           <tr>
             <td style="color: #f87171;">Red caps detected as yellow or missing</td>
@@ -1927,10 +1927,10 @@ HardwareSerial TeensySerial(2);
           <span class="badge badge-emerald">Arduino Mega</span>
         </div>
         <div class="code-box" style="font-size: 5.7pt; line-height: 1.24;">
-<span class="code-comment">// mega_motion.ino - ATmega2560 @ 16 MHz (70 mm/s, 150 mm/s^2)</span>
-#define MAX_SPEED_STEPS    2800.0f <span class="code-comment">// 70 mm/s nominal</span>
-#define ACCEL_STEPS        6000.0f <span class="code-comment">// 150 mm/s^2</span>
-#define HOMING_TIMEOUT_MS 30000UL  <span class="code-comment">// 370mm@20mm/s + margin</span>
+<span class="code-comment">// mega_motion.ino - ATmega2560 @ 16 MHz (1/4 microstep: 20 steps/mm, 70 mm/s, 150 mm/s^2)</span>
+#define MAX_SPEED_STEPS    1400.0f <span class="code-comment">// 70 mm/s/axis (2800 diagonal &lt; 4000 AVR ceiling)</span>
+#define ACCEL_STEPS        3000.0f <span class="code-comment">// 150 mm/s^2 (d_accel=16.33mm, d_trap=32.67mm)</span>
+#define HOMING_TIMEOUT_MS 23000UL  <span class="code-comment">// 395mm@20mm/s + margin</span>
 <span class="code-comment">// Machine space (0,0 parks &amp; bins) vs Board space (+ TOOL_OFFSET)</span>
 <span class="code-type">void</span> moveMachineToMm(<span class="code-type">float</span> mx, <span class="code-type">float</span> my);
 <span class="code-type">void</span> moveBoardToMm(<span class="code-type">float</span> bx, <span class="code-type">float</span> by);
@@ -1942,14 +1942,14 @@ HardwareSerial TeensySerial(2);
   Wire.begin(); pca.begin();
   Wire.setClock(400000); Wire.setWireTimeout(3000, <span class="code-keyword">true</span>);
   pca.setPWMFreq(50);
-  homeAxes(); <span class="code-comment">// Emits CMD_STATUS_READY on success</span>
+  currentState = STATE_UNHOMED; <span class="code-comment">// Safe boot (0xB7); awaits 5B 0x5C CMD_REARM_HOME</span>
 }
 <span class="code-type">void</span> loop() {
-  checkRuntimeSafetyInputs();  <span class="code-comment">// E-Stop + X/Y/Z NC limits</span>
+  checkRuntimeSafetyInputs();  <span class="code-comment">// E-Stop + X/Y/Z NC limits (Z_LIMIT_IS_OVERTRAVEL=0)</span>
   <span class="code-keyword">if</span> (currentState != STATE_HARD_FAULT &amp;&amp; currentState != STATE_FAILSAFE_HALT)
     { stepperX.run(); stepperY.run(); }
-  pollVisionHostPackets();     <span class="code-comment">// 0x5B, 0xB4/B5/B6, READY, 0xF0</span>
-  executeMotionStateMachine(); <span class="code-comment">// 0xA5 bin scan + 0xA6 await next</span>
+  pollVisionHostPackets();     <span class="code-comment">// 5B 0x5C/0x5D CRC16, 0x5B targets, RX_DISCARD, 0xF0</span>
+  executeMotionStateMachine(); <span class="code-comment">// 0xA5 bin scan + 0xA6 await next + PWM_GRIP_HOLD</span>
   <span class="code-keyword">if</span> (checkCommunicationLoss()) executeSafeCommsLossPolicy();
 }</div>
       </div>
@@ -1972,8 +1972,8 @@ HardwareSerial TeensySerial(2);
         <div>
           <strong>GitHub Code Repository:</strong> github.com/Neilboss/CapSorter<br>
           <strong>Safety Architecture:</strong> Hardwired Dual-Pole Actuator E-Stop + Polled X/Y/Z NC Limits<br>
-          <strong>Required Before Sign-Off:</strong> Complete Stages 0–8 in <code>firmware/HARDWARE_BRINGUP_GUIDE.md</code> (36 automated SIL/bring-up tests pass)<br>
-          <strong>Revision Status:</strong> Pre-Build Review Rev 2.7 (Not Yet Bench-Validated)
+          <strong>Required Before Sign-Off:</strong> Complete Stages 0–8 in <code>firmware/HARDWARE_BRINGUP_GUIDE.md</code> (55 automated SIL/bring-up tests pass)<br>
+          <strong>Revision Status:</strong> Pre-Build Review Rev 2.8 (30 Peer-Review Findings Remediated; Not Yet Bench-Validated)
         </div>
       </div>
     </div>

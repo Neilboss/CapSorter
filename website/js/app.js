@@ -182,7 +182,7 @@ function initSimulator() {
   canvas.height = LOGICAL_H * DPR;
   ctx.scale(DPR, DPR);
 
-  // Physical specs & continuous 300x300 mm open flat plywood board geometry
+  // Physical specs & continuous 300x300 mm open flat matte dark grey board geometry
   const BOARD_SIZE_MM = 300;
   const GRID_DIVS = 10;
   const CELL_SIZE_MM = 30;
@@ -202,7 +202,7 @@ function initSimulator() {
   const GRID_PIXELS = 360;
   const SCALE = GRID_PIXELS / BOARD_SIZE_MM; // 1.2 px per mm
 
-  // 4 Output Bins on the right of the 300x300 mm plywood plate
+  // 4 Output Bins on the right of the 300x300 mm matte dark grey plate
   const BINS = [
     { id: 'red', name: 'BIN 1 • RED', color: '#ef4444', bg: 'rgba(239,68,68,0.10)', headerBg: 'rgba(239,68,68,0.22)', x: 326, y: 12, w: 66, h: 64, count: 0 },
     { id: 'yellow', name: 'BIN 2 • YLW', color: '#eab308', bg: 'rgba(234,179,8,0.10)', headerBg: 'rgba(234,179,8,0.22)', x: 326, y: 88, w: 66, h: 64, count: 0 },
@@ -1050,7 +1050,7 @@ function initSimulator() {
 
     const boardPx = BOARD_SIZE_MM * SCALE;
 
-    // 1. Open flat 300x300 mm plywood workspace backdrop
+    // 1. Open flat 300x300 mm matte dark grey workspace backdrop
     drawRoundedRect(PADDING_LEFT, PADDING_TOP, boardPx, boardPx, 4);
     ctx.fillStyle = '#0f1626';
     ctx.fill();

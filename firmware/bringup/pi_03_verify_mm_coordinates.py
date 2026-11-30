@@ -161,6 +161,10 @@ def main():
                         help="Optionally preview the +/-35 mm bridge occlusion band for Bin 1..4")
     parser.add_argument("--out-dir", default="stage6_verify")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--benchmark-hud", action="store_true",
+                        help="Benchmark real capture + undistort + OpenCV detect_caps() ms with LCD HUD active (M11)")
+    parser.add_argument("--benchmark-frames", type=int, default=30,
+                        help="Number of frames to profile in --benchmark-hud mode (default: 30)")
     parser.add_argument("--web-port", type=int, default=0)
     parser.add_argument("--lcd", default="")
     parser.add_argument("--show", action="store_true")
@@ -173,7 +177,53 @@ def main():
         init_hardware=False,
     )
     cam = CameraSource(args.camera_type, ctrl.width, ctrl.height, args.image)
-    occluded_y = pzv.BIN_COORDS[args.preview_occlusion_bin][1] if args.preview_occlusion_bin else None
+    occluded_y = (
+        pzv.BIN_COORDS[args.preview_occlusion_bin][1] - ctrl.tool_offset_y_mm
+        if args.preview_occlusion_bin
+        else None
+    )
+
+    if args.benchmark_hud:
+        from lcd_hud import CapSorterLCDHUD
+        hud = CapSorterLCDHUD(fb_device=args.lcd or "/dev/fb0")
+        hud.start()
+        cap_ms_list, undist_ms_list, det_ms_list, tot_ms_list = [], [], [], []
+        try:
+            n_frames = max(5, int(args.benchmark_frames))
+            print(f"[BENCH] Profiling {n_frames} frames with 5 fps LCD HUD active + blit-yield...")
+            for idx in range(n_frames):
+                t0 = time.monotonic()
+                raw = cam.read()
+                t1 = time.monotonic()
+                hud.suspend_blit(True)
+                try:
+                    rect = raw if (args.image and args.already_rectified) else ctrl.undistort_frame(raw)
+                    t2 = time.monotonic()
+                    caps = ctrl.detect_caps(rect, occluded_y_mm=occluded_y)
+                    t3 = time.monotonic()
+                finally:
+                    hud.suspend_blit(False)
+                hud.update_state("SCAN_INITIAL", {"caps": caps, "scans": idx + 1, "cam_frame": rect})
+                cap_ms_list.append((t1 - t0) * 1000.0)
+                undist_ms_list.append((t2 - t1) * 1000.0)
+                det_ms_list.append((t3 - t2) * 1000.0)
+                tot_ms_list.append((t3 - t0) * 1000.0)
+        finally:
+            hud.stop()
+            cam.close()
+        p50 = float(np.median(tot_ms_list))
+        p95 = float(np.percentile(tot_ms_list, 95))
+        pmax = float(np.max(tot_ms_list))
+        print(
+            f"[BENCH RESULT] capture median={np.median(cap_ms_list):.1f} ms | "
+            f"undistort median={np.median(undist_ms_list):.1f} ms | "
+            f"detect median={np.median(det_ms_list):.1f} ms"
+        )
+        print(
+            f"[BENCH TOTAL]  median={p50:.1f} ms | p95={p95:.1f} ms | max={pmax:.1f} ms "
+            f"(target < {pzv.BIN_DROP_BUDGET_MS:.0f} ms bin-drop hiding window)"
+        )
+        return
 
     frame_holder = {"jpg": None}
     srv = start_mjpeg_server(args.web_port, frame_holder) if args.web_port > 0 else None

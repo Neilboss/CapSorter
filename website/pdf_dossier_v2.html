@@ -451,7 +451,7 @@
       <h1>AUTONOMOUS BOTTLE-CAP<br><span style="color: #00d2ff;">SORTING MACHINE V2</span></h1>
       
       <div style="margin: 2mm 0; font-size: 9pt; color: #38bdf8; font-weight: 600;">
-        Raspberry Pi Zero 2 W (16 GB OpenCV + 3.5" SPI Touch LCD + 5V Powerbank) + 8MP IMX219 160° CSI + Direct USB-B + Arduino Mega 2560
+        Raspberry Pi Zero 2 W (16 GB OpenCV + 3.5" SPI Touch LCD + Always-On 5.1V/3A Buck) + 8MP IMX219 160° CSI + Direct USB-B + Arduino Mega 2560
       </div>
 
       <!-- Authors -->
@@ -482,7 +482,7 @@
         <div style="background: rgba(255,255,255,0.02); padding: 2mm; border-radius: 4px; border: 1px solid rgba(255,255,255,0.05);">
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Workspace Area</div>
           <div style="font-weight: bold; color: #ffffff; font-size: 9pt;">300×300 mm</div>
-          <div style="color: #38bdf8; font-size: 6.5pt;">Continuous Open Plywood</div>
+          <div style="color: #38bdf8; font-size: 6.5pt;">Continuous Matte Dark Grey</div>
         </div>
         <div style="background: rgba(255,255,255,0.02); padding: 2mm; border-radius: 4px; border: 1px solid rgba(255,255,255,0.05);">
           <div style="color: #94a3b8; font-size: 6.5pt; text-transform: uppercase;">Pick Cycle Time (Est.)</div>
@@ -529,7 +529,7 @@
       <div class="card card-cyan" style="margin: 0;">
         <h4>Edge Vision</h4>
         <p style="font-size: 7pt; margin-top: 1mm; color: #94a3b8;">
-          Detects Ø 28–32 mm plastic caps anywhere on a continuous 300×300 mm open plywood plate with parallax compensation and cluster splitting.
+          Detects Ø 28–32 mm plastic caps anywhere on a continuous 300×300 mm matte dark grey plate with fail-closed parallax compensation and cluster splitting.
         </p>
       </div>
       <div class="card card-emerald" style="margin: 0;">
@@ -573,7 +573,7 @@
             <td><strong style="color: #38bdf8;">Pi Zero 2 W (16GB) + 3.5" LCD</strong></td>
             <td class="font-mono">Quad-Core Cortex-A53 @ 1 GHz, 512 MB RAM + 480×320 SPI LCD V3.0</td>
             <td>Runs offline Python 3 + OpenCV, 160° fisheye undistortion, HSV segmentation, 3×3 homography, and native 480×320 RGB565 HUD (GPIO 1–26 SPI0/XPT2046) on OS Lite.</td>
-            <td><span class="badge badge-cyan">5V Powerbank / 3.3V</span></td>
+            <td><span class="badge badge-cyan">Always-On 5.1V Buck / 3.3V</span></td>
           </tr>
           <tr>
             <td><strong style="color: #facc15;">Direct USB OTG + USB-A/B Link</strong></td>
@@ -596,7 +596,7 @@
           <tr>
             <td><strong style="color: #e2e8f0;">TMC2208 × 2</strong></td>
             <td class="font-mono">Trinamic SilentStepStick Driver</td>
-            <td>StealthChop2 driving of X and Y NEMA 17 steppers at 1/8 microstepping (MS1/MS2=GND -> 40 steps/mm nominal + 1/256 internal MicroPlyer).</td>
+            <td>StealthChop2 driving of X and Y NEMA 17 steppers at 1/4 microstepping (MS1=GND, MS2=VIO -> 20 steps/mm nominal + 1/256 internal MicroPlyer; 2,800 combined steps/s &lt; 4,000 AVR ceiling).</td>
             <td><span class="badge badge-orange">12V VMOT / 5V VIO</span></td>
           </tr>
         </tbody>
@@ -619,7 +619,7 @@
           <div style="color: #38bdf8; font-weight: bold;">Pi Zero 2 W + 3.5" SPI LCD</div>
           <div style="font-size: 6.5pt; color: #94a3b8;">OpenCV Vision &amp; Native 480×320 HUD</div>
           <div style="margin: 1.5mm 0; font-size: 8pt; color: #34d399;">⇣ OTG → USB-A-to-USB-B → Mega USB-B ⇣</div>
-          <div style="font-size: 6.5pt; color: #cbd5e1;">115,200 Baud • READY, CRC16 (0x5B) &amp; 0xF0</div>
+          <div style="font-size: 6.5pt; color: #cbd5e1;">115,200 Baud • 5B 0x5C/0x5D CRC16, 0x5B Targets &amp; 0xF0</div>
         </div>
         <div style="background: #0d121d; border: 1px solid rgba(16,185,129,0.4); border-radius: 4px; padding: 2.5mm;">
           <div style="color: #34d399; font-weight: bold;">Arduino Mega 2560</div>
@@ -781,7 +781,7 @@
       <div class="card" style="margin: 0;">
         <h4 style="color: #ff9142; margin-bottom: 1.5mm;">Baseplate & Illumination Engineering</h4>
         <p style="font-size: 7.5pt; color: #cbd5e1; line-height: 1.4;">
-          The sorting workspace is an <strong>open flat 300 × 300 mm matte plywood plate</strong> with no raised pockets or dividers so caps can be scattered freely anywhere within the safe reach zone (18–282 mm). Four high-contrast corner fiducial markers at (0,0), (300,0), (300,300), and (0,300) mm allow the top-center overhead camera to solve exact 3×3 planar homography, while closed-loop bin-side re-imaging recovers from any neighbor cap nudges.
+          The sorting workspace is an <strong>open flat 300 × 300 mm matte dark grey / charcoal plate</strong> with no raised pockets or dividers so caps can be scattered freely anywhere within the safe reach zone (18–282 mm). Four high-contrast corner fiducial markers at (0,0), (300,0), (300,300), and (0,300) mm allow the top-center overhead camera to solve exact 3×3 planar homography, while closed-loop bin-side re-imaging recovers from any neighbor cap nudges.
         </p>
       </div>
     </div>
@@ -836,7 +836,7 @@
       <div class="card card-orange" style="margin: 0;">
         <h4 style="color: #ff9142;">Stage 1: CSI Capture &amp; 160° Fisheye Undistortion</h4>
         <p style="font-size: 7pt; color: #cbd5e1; margin-top: 1mm;">
-          The 8MP IMX219 160° camera streams frames over the 22-pin Pi Zero CSI port via Picamera2. Precomputed lookup maps remove radial barrel curvature in ~5 ms:
+          The 8MP IMX219 160° camera streams frames over the 22-pin Pi Zero CSI port via Picamera2. Precomputed lookup maps remove radial barrel curvature in ~5 ms* est. (verify via <code>--benchmark-hud</code>):
         </p>
         <div class="code-box">
 raw = picam2.capture_array("main") # 640x480 Picamera2 RGB888 ([B,G,R] in memory, ~20 ms)
@@ -932,7 +932,7 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
           <li>• TMC2208 X-Axis ⟶ NEMA 17 (verify SKU)</li>
           <li>• TMC2208 Y-Axis ⟶ NEMA 17 (verify SKU)</li>
           <li>• 100 µF low-ESR capacitors on VMOT</li>
-          <li>• 5.0A fast-acting fuse + 18 AWG wiring</li>
+          <li>• 4.0A fast-acting fuse + 18 AWG wiring</li>
         </ul>
       </div>
 
@@ -943,13 +943,13 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
           <span class="badge badge-purple">5V / 5A Buck (E-Stop Cut)</span>
         </div>
         <p style="font-size: 7pt; color: #cbd5e1; margin-top: 1.5mm;">
-          Separate high-current buck converter (12V input switched via E-stop) feeding PCA9685 V+. Verify MG90S SKU voltage (TowerPro original = 4.8V nominal).
+          Separate high-current buck converter (12V input switched via E-stop) feeding PCA9685 V+. Verify MG90S SKU voltage (TowerPro original = 4.8V nominal) &amp; tune PWM_GRIP_HOLD (&lt;250 mA).
         </p>
         <ul style="font-size: 6.8pt; color: #94a3b8; padding-left: 3.5mm; margin-top: 1mm; line-height: 1.35;">
           <li>• PCA9685 CH0 ⟶ Z-Axis Servo</li>
-          <li>• PCA9685 CH1 ⟶ Gripper Servo</li>
+          <li>• PCA9685 CH1 ⟶ Gripper Servo (compliant TPU jaws)</li>
           <li>• 1000 µF bulk cap on V+ (verify board rating)</li>
-          <li>• 3.0A fuse + 18 AWG wiring</li>
+          <li>• 3.0A fuse + 18–20 AWG wiring</li>
         </ul>
       </div>
 
@@ -957,25 +957,25 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
       <div class="card card-cyan" style="margin: 0;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <h4 style="color: #38bdf8;">Branch C: Logic</h4>
-          <span class="badge badge-cyan">5V / 2.4A–3A Powerbank</span>
+          <span class="badge badge-cyan">Always-On 12V→5.1V/3A Buck</span>
         </div>
         <p style="font-size: 7pt; color: #cbd5e1; margin-top: 1.5mm;">
-          Always-on 5V powerbank rail (keeps Pi SD &amp; telemetry live during E-stop; tied to common star GND).
+          Always-on DC-DC buck tapped upstream of E-Stop Pole 1 (2A fuse; keeps Pi SD &amp; telemetry live during E-stop; eliminates USB powerbank shutoff; common star GND).
         </p>
         <ul style="font-size: 6.8pt; color: #94a3b8; padding-left: 3.5mm; margin-top: 1mm; line-height: 1.35;">
-          <li>• Powerbank single port → <strong>Pi PWR IN</strong> (≤0.5 m 20 AWG cable)</li>
+          <li>• 2A fuse → 5.1V/3A buck → <strong>Pi PWR IN</strong> (≤0.5 m 20 AWG pigtail)</li>
           <li>• Feeds 3.5" SPI LCD (~160 mA) + IMX219 CSI + Mega USB-B (~0.95–1.18 A peak)</li>
           <li>• Mega 5V pin feeds TMC2208 VIO &amp; PCA9685 VCC logic ONLY (leave VIN/5V unpowered externally)</li>
-          <li>• Keep second powerbank port empty &amp; tie Mega GND to SMPS/Buck -V</li>
+          <li>• Enforce USB backfeed guard when flashing &amp; tie Mega GND to SMPS/Buck -V</li>
         </ul>
       </div>
 
     </div>
 
-    <!-- Mandatory V2 USB-B Power, Star Ground & DTR Safety Warning -->
+    <!-- Mandatory V2 USB-B Power, Star Ground & Safe Boot Warning -->
     <div class="callout callout-danger">
-      <strong style="font-size: 8pt; display: block; margin-bottom: 1mm;">⚠️ MANDATORY V2 USB-B POWER, STAR GROUND &amp; DTR SAFETY RULES:</strong>
-      Direct Pi OTG → USB-A/B → Mega USB-B <code>Serial</code> eliminates V2's USB-TTL module and level shifter, while enforcing strict electrical hygiene: <strong>(1)</strong> Leave Mega <code>5V</code>/<code>VIN</code> disconnected from any buck/SMPS (Mega draws logic 5V via USB-B; servos stay strictly on Branch B <code>5V/5A</code> buck). <strong>(2)</strong> Bond Mega <code>GND</code>, PCA9685 <code>GND</code>, and TMC2208 logic <code>GND</code> to 12V SMPS/Buck <code>-V</code> Star Ground (&lt; 0.5 Ω). <strong>(3)</strong> Plug USB-B before powering on the powerbank and turn Powerbank ON before 12V SMPS ON. <strong>(4)</strong> Compile <code>mega_motion.ino</code> with <code>VISION_USE_USB_SERIAL 1</code> (mutes ASCII logs on USB-B) and fit an optional removable <code>10 µF</code> <code>RESET–GND</code> cap alongside udev <code>-hupcl</code> + <code>dtr=False</code> during autonomous runs.
+      <strong style="font-size: 8pt; display: block; margin-bottom: 1mm;">⚠️ MANDATORY V2 USB-B POWER, BACKFEED GUARD &amp; SAFE BOOT RULES:</strong>
+      Direct Pi OTG → USB-A/B → Mega USB-B <code>Serial</code> eliminates V2's USB-TTL module and level shifter, while enforcing strict electrical hygiene: <strong>(1)</strong> Leave Mega <code>5V</code>/<code>VIN</code> disconnected from any buck/SMPS (Mega draws logic 5V via USB-B; servos stay strictly on Branch B <code>5V/5A</code> buck) and use a concrete USB backfeed guard before laptop flashing (unplug Pi OTG + SMPS OFF, or Schottky OR / disconnect jumper / data-only cable). <strong>(2)</strong> Bond Mega <code>GND</code>, PCA9685 <code>GND</code>, and TMC2208 logic <code>GND</code> to 12V SMPS/Buck <code>-V</code> Star Ground (&lt; 0.5 Ω). <strong>(3)</strong> Plug USB-B before powering on 12V SMPS, trim Branch C to <code>5.10 V</code> under load, and verify <code>get_throttled == 0x0</code>. <strong>(4)</strong> Compile <code>mega_motion.ino</code> with <code>VISION_USE_USB_SERIAL 1</code>; Mega boots safely into <code>STATE_UNHOMED</code> (<code>0xB7</code>) with zero auto-homing in <code>setup()</code> (optional removable <code>10 µF</code> cap + udev <code>-hupcl</code>).
     </div>
 
     <!-- Power Tree Schematic ASCII / Visual Diagram -->
@@ -985,16 +985,13 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
       </div>
       <div class="code-box" style="font-size: 6.8pt; line-height: 1.3;">
 +-------------------+
-|  12V, 10A SMPS    | ── Master 10A Fuse ── [E-STOP POLE 1 (NC, &gt;=10A)] ──┬─ [BRANCH A: 12V Direct, 5A Fuse] ───&gt; TMC2208 VMOT + LED Plate
-|  (120W DC Supply) |                                                   └─ [BRANCH B: 12V-&gt;5V/5A Buck, 3A] ──&gt; PCA9685 V+ (MG90S Servos)
-+-------------------+
-         │
-+-------------------+
-| 5V / 2.4A-3A USB  | ── Single Port (20 AWG) ──&gt; Pi Zero 2 W PWR IN ──┬─&gt; GPIO 1-26: 3.5" SPI LCD + 22-pin CSI: IMX219
-| Powerbank (Br. C) |                                                  └─&gt; Inner OTG -&gt; USB-A/B -&gt; Mega USB-B -&gt; 5V (PCA VCC + TMC VIO)
-+-------------------+
-         │                                                             ┌─&gt; Mega Pin 25 (PIN_ESTOP NC -&gt; STATE_HARD_FAULT)
-    Common GND Star Point (&lt; 0.5 Ω, Non-Isolated Return) ──────────────┴─&gt; Bonds SMPS -V, Buck -V, Mega GND, PCA9685 GND &amp; TMC2208 GND</div>
+|  12V, 10A SMPS    | ── Master 10A (16AWG) ─┬─ [E-STOP POLE 1 (NC, &gt;=10A)] ──┬─ [BRANCH A: 12V Direct, 4A Fuse, 18AWG] ─&gt; TMC2208 VMOT + LED Plate
+|  (120W DC Supply) |                        │                                └─ [BRANCH B: 12V-&gt;5V/5A Buck, 3A] ────────&gt; PCA9685 V+ (MG90S Servos)
++-------------------+                        │
+         │                                   └─ [BRANCH C: Always-On 12V-&gt;5.1V/3A Buck, 2A Fuse, 20AWG] ─&gt; Pi PWR IN ─┬─&gt; GPIO 1-26 LCD + CSI IMX219
+         │                                                                                                            └─&gt; OTG -&gt; Mega USB-B (PCA VCC + TMC VIO)
+         │                                                                    ┌─&gt; Mega Pin 25 (Ext 2.2-4.7kΩ + 100nF RC -&gt; STATE_HARD_FAULT)
+    Common GND Star Point (&lt; 0.5 Ω, Non-Isolated Return) ─────────────────────┴─&gt; Bonds SMPS -V, Buck -V, Mega GND, PCA9685 GND &amp; TMC2208 GND</div>
     </div>
 
     <!-- Grounding Best Practices -->
@@ -1050,34 +1047,34 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td>Requires 15-pin to 22-pin Pi Zero CSI adapter ribbon cable</td>
           </tr>
           <tr>
-            <td><strong style="color: #38bdf8;">5V Powerbank ⟶ Pi Zero 2W</strong></td>
-            <td class="font-mono">Single USB-A Port (≤0.5 m 20 AWG)</td>
+            <td><strong style="color: #38bdf8;">Branch C Buck ⟶ Pi Zero 2W</strong></td>
+            <td class="font-mono">Always-On 12V→5.1V/3A (2A Fuse, ≤0.5 m 20 AWG)</td>
             <td class="font-mono">Pi Micro-USB PWR IN (or PP1/PP6)</td>
-            <td>5V DC Power to Pi Zero 2 W + 3.5" LCD + CSI + Mega USB-B</td>
-            <td><span class="badge badge-cyan">5.0V USB DC</span></td>
-            <td>Pins 2/4/6 covered by LCD; leave 2nd port empty, check <code>get_throttled == 0x0</code></td>
+            <td>Always-On 5.1V DC to Pi Zero 2 W + 3.5" LCD + CSI + Mega USB-B</td>
+            <td><span class="badge badge-cyan">5.1V Regulated DC</span></td>
+            <td>Upstream of E-Stop Pole 1 (Pins 2/4/6 covered by LCD); check <code>get_throttled == 0x0</code></td>
           </tr>
           <tr>
             <td><strong style="color: #38bdf8;">Pi Zero 2W ⇄ 3.5" SPI LCD</strong></td>
             <td class="font-mono">GPIO Header Pins 1–26</td>
             <td class="font-mono">LCD V3.0 26-Pin Female Header</td>
-            <td>ILI9486 SPI0 (MOSI 10, SCLK 11, CE0 8, RS 24, RST 25) + XPT2046 (MISO 9, CE1 7, IRQ 17)</td>
+            <td>ILI9486 SPI0 (verify IC; MOSI 10, SCLK 11, CE0 8, RS 24, RST 25) + XPT2046 (MISO 9, CE1 7, IRQ 17)</td>
             <td><span class="badge badge-cyan">3.3V SPI / 5V BL</span></td>
-            <td>Bookworm OS Lite: <code>dtoverlay=piscreen,drm,speed=18000000,rotate=90</code></td>
+            <td>Bookworm OS Lite: <code>dtoverlay=piscreen,drm,speed=18000000,rotate=90</code> (136.5 ms → 5 fps)</td>
           </tr>
           <tr>
             <td><strong style="color: #facc15;">Pi Zero 2W ⇄ Mega 2560 USB-B</strong></td>
             <td class="font-mono">Inner Micro-USB DATA Port</td>
             <td class="font-mono">Official OTG ⟶ USB-A/B Cable ⟶ Mega USB-B</td>
-            <td>Direct USB serial link (<code>/dev/capsorter_mega</code> @ 115,200, 0x5B &amp; 0xF0) + 5V logic power</td>
+            <td>Direct USB serial (<code>/dev/capsorter_mega</code> @ 115,200; 0x5B &amp; 5B 0x5C/0x5D CRC16) + 5V logic</td>
             <td><span class="badge badge-orange">5V USB Power + Data</span></td>
-            <td>No shifter needed; <code>VISION_USE_USB_SERIAL 1</code>, <code>-hupcl</code>, <code>dtr=False</code></td>
+            <td>No shifter needed; genuine Mega udev <code>-hupcl</code>, backfeed guard when flashing</td>
           </tr>
           <tr>
             <td><strong style="color: #34d399;">Mega Common Star Ground</strong></td>
             <td class="font-mono">Mega GND + PCA9685 GND + TMC2208 GND</td>
-            <td class="font-mono">12V SMPS &amp; Branch B Buck -V Star Point</td>
-            <td>Shared 0V Reference Across Powerbank Logic &amp; 12V/5V Actuators</td>
+            <td class="font-mono">12V SMPS &amp; Branch B/C Buck -V Star Point</td>
+            <td>Shared 0V Reference Across Always-On Branch C Logic &amp; 12V/5V Actuators</td>
             <td><span class="badge badge-emerald">&lt; 0.5 Ω Return</span></td>
             <td><strong>Leave Mega 5V or VIN unconnected externally;</strong> unplug Pi before flashing!</td>
           </tr>
@@ -1087,9 +1084,9 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td><strong style="color: #e2e8f0;">Mega ⟶ TMC2208 (X)</strong></td>
             <td class="font-mono">Mega Pin 2</td>
             <td class="font-mono">Driver STEP Pin</td>
-            <td>X-Axis stepper pulse train</td>
+            <td>X-Axis stepper pulse train (20 steps/mm, 1/4 microstep)</td>
             <td><span class="badge badge-orange">5V Logic VIO</span></td>
-            <td>2.8 kHz max (70 mm/s nominal; &lt;4 kHz AVR AccelStepper ceiling)</td>
+            <td>1.4 kHz/axis (70 mm/s nominal; 2.8 kHz diagonal &lt;4 kHz AVR ceiling)</td>
           </tr>
           <tr>
             <td><strong style="color: #e2e8f0;">Mega ⟶ TMC2208 (X)</strong></td>
@@ -1157,7 +1154,7 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td class="font-mono">MG90S Servo #2 (Grip)</td>
             <td>Parallel gripper clamping jaws</td>
             <td><span class="badge badge-purple">5V Servo PWM (50 Hz)</span></td>
-            <td>Open (36 mm gap) to Clamped (26 mm gap)</td>
+            <td>Open (36 mm) → Close (385) → Hold (370, &lt;250 mA)</td>
           </tr>
 
           <!-- Limit Switches -->
@@ -1166,7 +1163,7 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 22</td>
             <td>X-Axis Homing & Endstop Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Normally Closed: open circuit = fault/endstop</td>
           </tr>
           <tr>
@@ -1174,23 +1171,23 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 23</td>
             <td>Y-Axis Homing & Endstop Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Normally Closed: open circuit = fault/endstop</td>
           </tr>
           <tr>
             <td><strong style="color: #34d399;">Limit Switches ⟶ Mega</strong></td>
             <td class="font-mono">NC Contact Pin</td>
             <td class="font-mono">Mega Pin 24</td>
-            <td>Z-Axis Overtravel / Retract NC Switch</td>
-            <td><span class="badge badge-emerald">5V Internal Pull-Up</span></td>
-            <td>Polled in loop (Port A has no ISR); open = fault/endstop</td>
+            <td>Z-Axis Top-Retracted Confirmation Switch</td>
+            <td><span class="badge badge-emerald">Ext 2.2–4.7kΩ + 100nF</span></td>
+            <td>Polled in loop (Port A has no ISR; Z_LIMIT_IS_OVERTRAVEL=0 default)</td>
           </tr>
           <tr>
             <td><strong style="color: #f87171;">E-Stop Aux Pole ⟶ Mega</strong></td>
             <td class="font-mono">Latching E-Stop Pole 2</td>
             <td class="font-mono">Mega Pin 25</td>
             <td>Hardwired E-Stop State Sense (NC to GND)</td>
-            <td><span class="badge badge-red">5V Internal Pull-Up</span></td>
+            <td><span class="badge badge-red">Ext 2.2–4.7kΩ + 100nF</span></td>
             <td>Latches STATE_HARD_FAULT; Pole 1 cuts 12V actuator power</td>
           </tr>
         </tbody>
@@ -1312,19 +1309,19 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #ff9142;">
           <strong style="color: #ff9142;">1. READY Handshake &amp; CRC16</strong>
           <p style="font-size: 7pt; color: #94a3b8; margin-top: 1mm;">
-            Pi Zero 2 W polls <code>CMD_QUERY_STATUS</code> and waits for <code>CMD_STATUS_READY</code> after homing before transmitting 18-byte CRC16-CCITT closed-loop targets (<code>0x5B</code>).
+            Pi Zero 2 W exchanges 5B <code>0x5C/0x5D</code> CRC16-CCITT control frames (~15 ms RX poll; handles <code>STATE_UNHOMED</code> <code>0xB7</code> safe boot) and waits for <code>CMD_STATUS_READY</code> before sending 18B targets (<code>0x5B</code>).
           </p>
         </div>
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #38bdf8;">
           <strong style="color: #38bdf8;">2. Finish Active Cap &amp; Park (0,0)</strong>
           <p style="font-size: 7pt; color: #94a3b8; margin-top: 1mm;">
-            If heartbeats stop (&gt;1.2 s), Mega finishes ONLY the current dispatched cap into its bin (skipping further scans), parks at <code>(0, 0)</code> via <code>STATE_FAILSAFE_PARKING</code>, disables steppers, and emits <code>CMD_RECOVERY_HALT</code>.
+            If heartbeats stop (&gt;1.2 s; ~4.7 s worst-case vision stall cutoff), Mega finishes ONLY the current dispatched cap into its bin (skipping further scans), parks at <code>(0, 0)</code> via <code>STATE_FAILSAFE_PARKING</code>, disables steppers, and emits <code>CMD_RECOVERY_HALT</code>.
           </p>
         </div>
         <div style="background: #0d121d; border-radius: 4px; padding: 2.5mm; border-left: 2px solid #34d399;">
-          <strong style="color: #34d399;">3. Explicit Operator Re-Arm</strong>
+          <strong style="color: #34d399;">3. Explicit 2-Tap Operator Re-Arm</strong>
           <p style="font-size: 7pt; color: #94a3b8; margin-top: 1mm;">
-            Heartbeat pings never auto-clear a halt. Leaving <code>STATE_FAILSAFE_HALT</code> or <code>STATE_HARD_FAULT</code> requires explicit <code>CMD_REARM_HOME</code> + full re-homing.
+            Heartbeat pings never auto-clear a halt. Leaving <code>STATE_UNHOMED</code>, <code>STATE_FAILSAFE_HALT</code>, or <code>STATE_HARD_FAULT</code> requires 2-tap LCD <code>CMD_REARM_HOME</code> + re-homing.
           </p>
         </div>
       </div>
@@ -1335,13 +1332,13 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
       <div class="card card-emerald" style="margin: 0;">
         <h4 style="color: #34d399;">Normally Closed (NC) Polled Endstops</h4>
         <p style="font-size: 7pt; color: #cbd5e1; line-height: 1.35; margin-top: 1mm;">
-          X, Y, and Z limit switches (Pins 22–24, Port A — no AVR ISR) are polled in <code>loop()</code> with timed persistence debounce (<code>8 ms</code> limits / <code>4 ms</code> E-stop) and step-bounded homing (395 mm X / 325 mm Y, 23 s timeout). Any open contact or wire break latches <code>STATE_HARD_FAULT</code> and disables stepper &amp; servo outputs.
+          X, Y, and Z limit switches (Pins 22–24 with external <code>2.2–4.7 kΩ + 100 nF</code> RC pull-ups, Port A — no AVR ISR; default <code>Z_LIMIT_IS_OVERTRAVEL=0</code> top-retracted check) are polled in <code>loop()</code> with timed persistence debounce (<code>8 ms</code> limits / <code>4 ms</code> E-stop) and step-bounded homing (395 mm X / 325 mm Y, 23 s timeout) + session-end re-zero.
         </p>
       </div>
       <div class="card card-red" style="margin: 0;">
         <h4 style="color: #f87171;">Hardwired Dual-Pole E-Stop</h4>
         <p style="font-size: 7pt; color: #cbd5e1; line-height: 1.35; margin-top: 1mm;">
-          Pole 1 cuts 12V actuator power (Branch A steppers + Branch B servo buck) independently of firmware while Branch C keeps Pi Zero 2 W live (protecting the microSD). Pole 2 signals Mega Pin 25 so reset requires deliberate re-arm; counterbalance Z against gravity drop and measure actual stop distance on the machine.
+          Pole 1 cuts 12V actuator power (Branch A 4A + Branch B 3A) independently of firmware while always-on Branch C (12V→5.1V/3A buck, 2A fuse) keeps Pi Zero 2 W live (protecting the microSD). Pole 2 signals Mega Pin 25 (with external RC pull-up) so reset requires deliberate 2-tap re-arm; counterbalance Z against gravity drop.
         </p>
       </div>
     </div>
@@ -1495,10 +1492,10 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
           </tr>
           <tr>
             <td class="font-mono">15</td>
-            <td><strong style="color: #38bdf8;">5V / 2.4A–3A USB Powerbank</strong></td>
-            <td class="font-mono">Single-port-active 5V powerbank + ≤0.5 m 20 AWG Micro-USB</td>
+            <td><strong style="color: #38bdf8;">Always-On 12V→5.1V/3A DC-DC Buck</strong></td>
+            <td class="font-mono">Tapped upstream of E-Stop Pole 1 (2A fuse) + ≤0.5 m 20 AWG Micro-USB pigtail</td>
             <td class="font-mono">1</td>
-            <td>Always-on Branch C logic rail into Pi PWR IN → 3.5" LCD, IMX219 &amp; Mega USB-B (~0.95–1.18 A peak)</td>
+            <td>Always-on Branch C logic rail into Pi PWR IN → 3.5" LCD, IMX219 &amp; Mega USB-B (~0.95–1.18 A peak; no powerbank shutoff)</td>
             <td><span class="badge badge-orange">To Purchase</span></td>
           </tr>
           <tr>
@@ -1522,7 +1519,7 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
             <td><strong style="color: #38bdf8;">3.5" Touch Screen LCD (V3.0)</strong></td>
             <td class="font-mono">480×320 HVGA TFT, ILI9486 SPI + XPT2046 (Robu SKU 76167)</td>
             <td class="font-mono">1</td>
-            <td>Native 480×320 RGB565 live cap/gantry HUD &amp; Pause/Re-Arm touch UI on OS Lite</td>
+            <td>5 fps dirty-throttled 480×320 RGB565 live cap/gantry HUD &amp; Pause / 2-tap Re-Arm touch UI on OS Lite</td>
             <td><span class="badge badge-orange">To Purchase (~₹989)</span></td>
           </tr>
           <tr>
@@ -1699,7 +1696,7 @@ x_mm, y_mm = float(board_pt[0]), float(board_pt[1])</div>
         </p>
         <div class="code-box">
 I_RMS = (0.325 V / (R_sense + 0.03 Ω)) * (1 / 1.414) * (V_ref / 2.5 V)
-At R_sense = 0.11 Ω, V_ref = 1.15 V ⟶ I_RMS ≈ 0.75 A (Peak: ~1.07 A)
+At R_sense = 0.11 Ω, V_ref = 1.14 V ⟶ I_RMS = 0.75 A (Peak: ~1.06 A)
 Verify actual phase current &amp; heatsink temperature on the bench.</div>
       </div>
 
@@ -1773,7 +1770,7 @@ Verify actual phase current &amp; heatsink temperature on the bench.</div>
           <tr>
             <td style="color: #f87171;">Stepper motor stutters or loses steps mid-travel</td>
             <td>TMC2208 thermal throttle or high acceleration</td>
-            <td>Verify <code>ACCEL_STEPS = 6000</code> (150 mm/s²), <code>MAX_SPEED_STEPS = 2800</code> (70 mm/s), cooling airflow, and carrier V_ref.</td>
+            <td>Verify <code>ACCEL_STEPS = 3000</code> (150 mm/s²), <code>MAX_SPEED_STEPS = 1400</code> (70 mm/s @ 1/4 microstep, 20 steps/mm), airflow, and V_ref = 1.14 V.</td>
           </tr>
           <tr>
             <td style="color: #f87171;">3.5" LCD stays white or Mega USB-B port drifts on reboot</td>
@@ -1937,10 +1934,10 @@ res = controller.run_closed_loop_sort_session()</div>
           <span class="badge badge-emerald">Arduino Mega</span>
         </div>
         <div class="code-box" style="font-size: 5.7pt; line-height: 1.24;">
-<span class="code-comment">// mega_motion.ino - ATmega2560 @ 16 MHz (70 mm/s, 150 mm/s^2)</span>
-#define MAX_SPEED_STEPS    2800.0f <span class="code-comment">// 70 mm/s nominal</span>
-#define ACCEL_STEPS        6000.0f <span class="code-comment">// 150 mm/s^2</span>
-#define HOMING_TIMEOUT_MS 30000UL  <span class="code-comment">// 370mm@20mm/s + margin</span>
+<span class="code-comment">// mega_motion.ino - ATmega2560 @ 16 MHz (1/4 microstep: 20 steps/mm, 70 mm/s, 150 mm/s^2)</span>
+#define MAX_SPEED_STEPS    1400.0f <span class="code-comment">// 70 mm/s/axis (2800 diagonal &lt; 4000 AVR ceiling)</span>
+#define ACCEL_STEPS        3000.0f <span class="code-comment">// 150 mm/s^2 (d_accel=16.33mm, d_trap=32.67mm)</span>
+#define HOMING_TIMEOUT_MS 23000UL  <span class="code-comment">// 395mm@20mm/s + margin</span>
 <span class="code-comment">// Machine space (0,0 parks &amp; bins) vs Board space (+ TOOL_OFFSET)</span>
 <span class="code-type">void</span> moveMachineToMm(<span class="code-type">float</span> mx, <span class="code-type">float</span> my);
 <span class="code-type">void</span> moveBoardToMm(<span class="code-type">float</span> bx, <span class="code-type">float</span> by);
@@ -1952,14 +1949,14 @@ res = controller.run_closed_loop_sort_session()</div>
   Wire.begin(); pca.begin();
   Wire.setClock(400000); Wire.setWireTimeout(3000, <span class="code-keyword">true</span>);
   pca.setPWMFreq(50);
-  homeAxes(); <span class="code-comment">// Emits CMD_STATUS_READY on success</span>
+  currentState = STATE_UNHOMED; <span class="code-comment">// Safe boot (0xB7); awaits 5B 0x5C CMD_REARM_HOME</span>
 }
 <span class="code-type">void</span> loop() {
-  checkRuntimeSafetyInputs();  <span class="code-comment">// E-Stop + X/Y/Z NC limits</span>
+  checkRuntimeSafetyInputs();  <span class="code-comment">// E-Stop + X/Y/Z NC limits (Z_LIMIT_IS_OVERTRAVEL=0)</span>
   <span class="code-keyword">if</span> (currentState != STATE_HARD_FAULT &amp;&amp; currentState != STATE_FAILSAFE_HALT)
     { stepperX.run(); stepperY.run(); }
-  pollVisionHostPackets();     <span class="code-comment">// 0x5B, 0xB4/B5/B6, READY, 0xF0</span>
-  executeMotionStateMachine(); <span class="code-comment">// 0xA5 bin scan + 0xA6 await next</span>
+  pollVisionHostPackets();     <span class="code-comment">// 5B 0x5C/0x5D CRC16, 0x5B targets, RX_DISCARD, 0xF0</span>
+  executeMotionStateMachine(); <span class="code-comment">// 0xA5 bin scan + 0xA6 await next + PWM_GRIP_HOLD</span>
   <span class="code-keyword">if</span> (checkCommunicationLoss()) executeSafeCommsLossPolicy();
 }</div>
       </div>
@@ -1977,13 +1974,13 @@ res = controller.run_closed_loop_sort_session()</div>
           <strong>Document Title:</strong> Autonomous Bottle-Cap Sorting Machine V2 Technical Dossier<br>
           <strong>Authored &amp; Engineered by:</strong> Neil Shettigar, Kahan, and Shourya<br>
           <strong>Principal Architecture, Firmware &amp; Design:</strong> Neil Shettigar<br>
-          <strong>Target Hardware (V2):</strong> Raspberry Pi Zero 2 W (16GB OS Lite, 5V Powerbank) • 3.5" SPI Touch LCD V3.0 • 8MP IMX219 160° CSI • OTG USB-A/B → Arduino Mega 2560 R3 USB-B
+          <strong>Target Hardware (V2):</strong> Raspberry Pi Zero 2 W (16GB OS Lite, Always-On 5.1V/3A Buck) • 3.5" SPI Touch LCD V3.0 • 8MP IMX219 160° CSI • OTG USB-A/B → Arduino Mega 2560 R3 USB-B
         </div>
         <div>
           <strong>GitHub Code Repository:</strong> github.com/Neilboss/CapSorter<br>
-          <strong>Safety Architecture:</strong> Hardwired Dual-Pole Actuator E-Stop + Polled X/Y/Z NC Limits<br>
-          <strong>Required Before Sign-Off:</strong> Complete Stages 0–8 in <code>firmware/HARDWARE_BRINGUP_GUIDE.md</code> (36 automated SIL/bring-up tests pass)<br>
-          <strong>Revision Status:</strong> Pre-Build Review Rev 2.8 (Not Yet Bench-Validated)
+          <strong>Safety Architecture:</strong> Hardwired Dual-Pole Actuator E-Stop + Polled X/Y/Z NC Limits (External RC Pull-ups)<br>
+          <strong>Required Before Sign-Off:</strong> Complete Stages 0–8 in <code>firmware/HARDWARE_BRINGUP_GUIDE.md</code> (55 automated SIL/bring-up tests pass)<br>
+          <strong>Revision Status:</strong> Pre-Build Review Rev 2.9 (30 Peer-Review Findings Remediated; Not Yet Bench-Validated)
         </div>
       </div>
     </div>
